@@ -1,0 +1,27 @@
+[package]
+name = "hsm_simulator"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+axum = "0.8.1"
+bitcoin = { version = "0.32.5", features = ["rand", "serde", "rand-std","base64","bitcoinconsensus","bitcoinconsensus-std","ordered","secp-lowmemory"] }
+secp256k1 = { version = "0.30.0", features = ["rand", "serde", "hashes", "recovery"] }
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.138"
+tokio = { version = "1.43.0", features = ["full"] }
+tower = "0.5.2"
+tracing = "0.1.41"
+tracing-subscriber = "0.3.19"
+tower-http = { version = "0.6.2", features = ["trace", "cors"] }
+ethers = { version = "2.0.14", features = ["rustls"] }
+thiserror = "2.0.12"
+hex = "0.4.3"
+jsonwebtoken = "9"
+clap = { version = "4", features = ["derive"] }
+config = "0.14"
+dialoguer = "0.11"
+reqwest = { version = "0.12", features = ["json"] }
+
+[dev-dependencies]
+tempfile = "3"
