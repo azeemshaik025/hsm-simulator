@@ -1,0 +1,28 @@
+use serde::Serialize;
+
+#[derive(Debug, Serialize)]
+pub struct HsmApiResponse<T: Serialize> {
+    pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<T>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BtcKeyInfoResponse {
+    pub public_key: String,
+    pub internal_key: String,
+    pub control_block: String,
+    pub script_hex: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EvmKeyInfoResponse {
+    pub address: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SignResponse {
+    pub signature: String,
+}
