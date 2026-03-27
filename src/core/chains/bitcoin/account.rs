@@ -33,10 +33,7 @@ pub struct BtcAccount {
 }
 
 impl BtcAccount {
-    pub fn new(
-        keypair: Keypair,
-        admin_config: AdminConfig,
-    ) -> Result<Self, AccountError> {
+    pub fn new(keypair: Keypair, admin_config: AdminConfig) -> Result<Self, AccountError> {
         Self::validate_admin_config(&admin_config)?;
 
         let secp = Secp256k1::new();
@@ -80,7 +77,14 @@ impl BtcAccount {
         secp: &Secp256k1<All>,
         internal_key: XOnlyPublicKey,
         config: &AdminConfig,
-    ) -> Result<(ScriptBuf, ControlBlock, Option<bitcoin::taproot::TapNodeHash>), AccountError> {
+    ) -> Result<
+        (
+            ScriptBuf,
+            ControlBlock,
+            Option<bitcoin::taproot::TapNodeHash>,
+        ),
+        AccountError,
+    > {
         let script = create_multisig_script(&config.admin_public_keys, config.required_keys);
 
         let builder = TaprootBuilder::new()
