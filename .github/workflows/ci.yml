@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, refactor/**]
+    branches: [main, feat/**]
   pull_request:
     branches: [main]
 
@@ -10,36 +10,15 @@ jobs:
   rust:
     name: Rust CI
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: hsm_simulator
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: hsm_simulator
       - name: Format check
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy -- -D warnings
       - name: Tests
         run: cargo test
-
-  solidity:
-    name: Solidity CI
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: hsm_simulator/src/core/evm/contracts
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-      - uses: foundry-rs/foundry-toolchain@v1
-      - name: Build contracts
-        run: forge build
-      - name: Run contract tests
-        run: forge test -v

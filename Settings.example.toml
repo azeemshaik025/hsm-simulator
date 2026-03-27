@@ -1,17 +1,14 @@
 [server]
 port = 3001
-jwt_secret = "change-me-to-a-secure-secret-at-least-32-chars"
+api_key = "your-api-key-here"
 
-[chains.btc]
-network = "regtest"
-# rpc_url = "http://localhost:18443"
+[[chains]]
+chain_type = "btc"
+recovery_public_keys = [
+    "your-hex-encoded-x-only-pubkey-1",
+    "your-hex-encoded-x-only-pubkey-2",
+]
+required_keys = 2
 
-[chains.evm]
-# rpc_url = "http://localhost:8545"
-# contract_address = "0xYourContractAddress"
-
-[admin_recovery]
-enabled = false
-admin_public_keys = []
-required_keys = 0
-total_keys = 0
+[[chains]]
+chain_type = "evm"
