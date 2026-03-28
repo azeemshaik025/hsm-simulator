@@ -126,7 +126,9 @@ impl SessionStore {
 
     pub fn get_recoverable_session(&self) -> Result<Option<Session>, Box<dyn std::error::Error>> {
         let sessions = self.load_all()?;
-        Ok(sessions.into_iter().find(|s| s.status == SessionStatus::Recoverable))
+        Ok(sessions
+            .into_iter()
+            .find(|s| s.status == SessionStatus::Recoverable))
     }
 }
 
@@ -231,29 +233,54 @@ mod tests {
     #[test]
     fn test_only_one_recoverable_after_multiple_sessions() {
         let (store, _file) = test_store();
-        store.create_session("a".into(), "b".into(), "c".into(), "d".into()).unwrap();
-        store.create_session("e".into(), "f".into(), "g".into(), "h".into()).unwrap();
-        store.create_session("i".into(), "j".into(), "k".into(), "l".into()).unwrap();
+        store
+            .create_session("a".into(), "b".into(), "c".into(), "d".into())
+            .unwrap();
+        store
+            .create_session("e".into(), "f".into(), "g".into(), "h".into())
+            .unwrap();
+        store
+            .create_session("i".into(), "j".into(), "k".into(), "l".into())
+            .unwrap();
 
         let sessions = store.load_all().unwrap();
-        let recoverables: Vec<_> = sessions.iter().filter(|s| s.status == SessionStatus::Recoverable).collect();
-        assert_eq!(recoverables.len(), 1, "should have exactly one recoverable session");
-        assert_eq!(recoverables[0].id, 2, "recoverable should be the second-to-last session");
+        let recoverables: Vec<_> = sessions
+            .iter()
+            .filter(|s| s.status == SessionStatus::Recoverable)
+            .collect();
+        assert_eq!(
+            recoverables.len(),
+            1,
+            "should have exactly one recoverable session"
+        );
+        assert_eq!(
+            recoverables[0].id, 2,
+            "recoverable should be the second-to-last session"
+        );
     }
 
     #[test]
     fn test_get_recoverable_session_none() {
         let (store, _file) = test_store();
-        store.create_session("a".into(), "b".into(), "c".into(), "d".into()).unwrap();
+        store
+            .create_session("a".into(), "b".into(), "c".into(), "d".into())
+            .unwrap();
         assert!(store.get_recoverable_session().unwrap().is_none());
     }
 
     #[test]
     fn test_get_recoverable_session_some() {
         let (store, _file) = test_store();
-        store.create_session("a".into(), "b".into(), "c".into(), "d".into()).unwrap();
-        store.create_session("e".into(), "f".into(), "g".into(), "h".into()).unwrap();
-        let session = store.get_recoverable_session().unwrap().expect("expected a recoverable session");
+        store
+            .create_session("a".into(), "b".into(), "c".into(), "d".into())
+            .unwrap();
+        store
+            .create_session("e".into(), "f".into(), "g".into(), "h".into())
+            .unwrap();
+        let session = store
+            .get_recoverable_session()
+            .unwrap()
+            .expect("expected a recoverable session");
         assert_eq!(session.status, SessionStatus::Recoverable);
     }
 
