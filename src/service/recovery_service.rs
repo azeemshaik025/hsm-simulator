@@ -196,7 +196,7 @@ fn build_unsigned_tx(
     //   Control block for a single-leaf depth-0 tree: leaf_version(1) + internal_key(32) = 33 bytes
     const CONTROL_BLOCK_LEN: usize = 33;
     let witness_bytes_per_input = 1 + n_keys * 65 + 1 + script.len() + 1 + CONTROL_BLOCK_LEN;
-    let per_input_vbytes = 41 + (witness_bytes_per_input + 3) / 4; // ceiling division
+    let per_input_vbytes = 41 + witness_bytes_per_input.div_ceil(4);
     let base_vbytes: usize = 53;
     let estimated_vsize = base_vbytes + utxos.len() * per_input_vbytes;
     let fee = estimated_vsize as u64 * RECOVERY_FEE_RATE_SATS_PER_VBYTE;

@@ -150,10 +150,11 @@ impl BtcAccount {
 
         let mut sighasher = SighashCache::new(&mut tx);
 
-        for input_index in 0..input_len {
+        for (input_index, tap_internal_key) in tap_internal_keys.iter().enumerate().take(input_len)
+        {
             // Only sign inputs whose tap_internal_key matches this HSM key.
             // In a multi-party PSBT the same transaction may contain inputs owned by other keys.
-            if tap_internal_keys[input_index] != Some(self.internal_key) {
+            if *tap_internal_key != Some(self.internal_key) {
                 continue;
             }
 
