@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { getBtcKeyInfo, getEvmKeyInfo } from "@/lib/hsm-client";
+import { BtcBalance, EvmBalance, fetchBtcBalance, fetchEvmBalances } from "@/lib/balance";
 import { deriveBtcAddress } from "@/lib/chain-utils";
+import { getBtcKeyInfo, getEvmKeyInfo } from "@/lib/hsm-client";
 import { BtcKeyInfo, EvmKeyInfo, Network } from "@/lib/types";
-import { Copy, Check, Bitcoin, Cpu } from "lucide-react";
+import { Bitcoin, Check, Copy, Cpu, RefreshCw } from "lucide-react";
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface KeyInfoProps {
   apiKey: string;
@@ -68,6 +70,9 @@ function AddressCard({
 export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
   const [btcInfo, setBtcInfo] = useState<BtcKeyInfo | null>(null);
   const [evmInfo, setEvmInfo] = useState<EvmKeyInfo | null>(null);
+  const [btcBalance, setBtcBalance] = useState<BtcBalance | null>(null);
+  const [evmBalances, setEvmBalances] = useState<EvmBalance[]>([]);
+  const [loadingBalances, setLoadingBalances] = useState(false);
 
   useEffect(() => {
     if (!apiKey) return;
@@ -82,7 +87,6 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
     fetchInfo();
   }, [apiKey]);
 
-  // Derive BTC address client-side from public key + selected network
   const btcAddress = useMemo(() => {
     if (!btcInfo?.public_key) return null;
     try {
@@ -92,7 +96,40 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
     }
   }, [btcInfo?.public_key, network]);
 
+  const refreshBalances = useCallback(async () => {
+    setLoadingBalances(true);
+    try {
+      const promises: Promise<void>[] = [];
+
+      if (btcAddress) {
+        promises.push(
+          fetchBtcBalance(btcAddress, network).then(setBtcBalance)
+        );
+      }
+
+      if (evmInfo?.address) {
+        promises.push(
+          fetchEvmBalances(evmInfo.address, network).then(setEvmBalances)
+        );
+      }
+
+      await Promise.all(promises);
+    } finally {
+      setLoadingBalances(false);
+    }
+  }, [btcAddress, evmInfo?.address, network]);
+
+  // Fetch balances when addresses are available, then every 5 seconds
+  useEffect(() => {
+    if (!btcAddress && !evmInfo?.address) return;
+    refreshBalances();
+    const interval = setInterval(refreshBalances, 5000);
+    return () => clearInterval(interval);
+  }, [btcAddress, evmInfo?.address, refreshBalances]);
+
   if (!apiKey) return null;
+
+  const hasBalances = btcBalance || evmBalances.length > 0;
 
   return (
     <div className="space-y-3">
@@ -113,6 +150,90 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
           color="#627EEA"
         />
       </div>
+
+      {/* Balances */}
+      {hasBalances && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-medium text-fg-muted uppercase tracking-wider">
+              Balances
+            </h3>
+            <button
+              onClick={refreshBalances}
+              disabled={loadingBalances}
+              className="text-fg-muted hover:text-fg transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${loadingBalances ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+
+          <div className="rounded-xl border border-border bg-card divide-y divide-border">
+            {/* BTC balance */}
+            {btcBalance && (
+              <div className="flex items-center justify-between px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-6 h-6 rounded-full bg-[#F7931A]/10 flex items-center justify-center">
+                    <Bitcoin className="w-3.5 h-3.5 text-[#F7931A]" />
+                  </div>
+                  <div>
+                    <span className="text-sm font-medium">BTC</span>
+                    <span className="text-xs text-fg-muted ml-2">Bitcoin</span>
+                  </div>
+                </div>
+                <span className={`text-sm font-mono ${parseFloat(btcBalance.balance) === 0 ? "text-fg-muted" : "text-fg"}`}>
+                  {btcBalance.balance}
+                </span>
+              </div>
+            )}
+
+            {/* EVM balances */}
+            {evmBalances.map((b) => (
+              <BalanceRow
+                key={`${b.chain}-${b.symbol}`}
+                icon={b.icon}
+                symbol={b.symbol}
+                chainName={b.chainName}
+                balance={b.balance}
+              />
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BalanceRow({
+  icon,
+  symbol,
+  chainName,
+  balance,
+}: {
+  icon: string;
+  symbol: string;
+  chainName: string;
+  balance: string;
+}) {
+  const isZero = parseFloat(balance) === 0;
+
+  return (
+    <div className="flex items-center justify-between px-4 py-3">
+      <div className="flex items-center gap-3">
+        <Image
+          src={icon}
+          alt={symbol}
+          width={24}
+          height={24}
+          className="rounded-full w-6 h-6"
+        />
+        <div>
+          <span className="text-sm font-medium">{symbol}</span>
+          <span className="text-xs text-fg-muted ml-2">{chainName}</span>
+        </div>
+      </div>
+      <span className={`text-sm font-mono ${isZero ? "text-fg-muted" : "text-fg"}`}>
+        {balance}
+      </span>
     </div>
   );
 }

@@ -86,9 +86,13 @@ export async function buildBtcTransaction(
   // 2. Select UTXOs (simple: use all available)
   const totalAvailable = utxos.reduce((sum, u) => sum + u.value, 0);
 
-  // Estimate fee: ~150 vbytes for a simple taproot tx, 2 sat/vbyte for testnet
-  const feeRate = network === "mainnet" ? 5 : 2;
-  const estimatedVsize = 150 + utxos.length * 58; // base + per-input
+  // Fee rate constants (sat/vbyte). Key-path taproot spends are cheaper than script-path
+  // (no script or control block in witness), so a lower rate is appropriate for normal sends.
+  const KEY_PATH_FEE_RATE_MAINNET = 5;
+  const KEY_PATH_FEE_RATE_TESTNET = 2;
+  const feeRate = network === "mainnet" ? KEY_PATH_FEE_RATE_MAINNET : KEY_PATH_FEE_RATE_TESTNET;
+  // Key-path vsize estimate: base(53) + per-input non-witness(41) + per-input witness(64+1)/4 ≈ 58 vbytes
+  const estimatedVsize = 53 + utxos.length * 58;
   const fee = estimatedVsize * feeRate;
 
   if (totalAvailable < amountSats + fee) {

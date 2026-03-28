@@ -1,12 +1,19 @@
 [server]
 port = 3001
-api_key = "your-api-key-here"
+recovery_port = 5051
+api_key = "test-api-key"
 
 [[chains]]
 chain_type = "btc"
+# Test-only admin recovery keys — DO NOT use in production.
+# Generate real ones with: cargo run --bin keygen
+#
+# Private keys (needed for recovery signing — paste this JSON array in the frontend):
+# ["0000000000000000000000000000000000000000000000000000000000000001","0000000000000000000000000000000000000000000000000000000000000002","0000000000000000000000000000000000000000000000000000000000000003"]
 recovery_public_keys = [
-    "your-hex-encoded-x-only-pubkey-1",
-    "your-hex-encoded-x-only-pubkey-2",
+    "79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+    "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+    "f9308a019258c31049344f85f89d5229b531c845836f99b08601f113bce036f9",
 ]
 required_keys = 2
 

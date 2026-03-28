@@ -35,6 +35,13 @@ impl HsmAccountService {
             }
         }
 
+        if btc_account.is_some() {
+            tracing::info!("Bitcoin account initialized (Taproot with admin recovery)");
+        }
+        if evm_account.is_some() {
+            tracing::info!("EVM account initialized");
+        }
+
         Ok(HsmAccountService {
             btc_account,
             evm_account,

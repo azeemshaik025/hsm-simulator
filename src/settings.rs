@@ -11,6 +11,7 @@ pub struct Settings {
 #[derive(Debug, Deserialize)]
 pub struct ServerConfig {
     pub port: u16,
+    pub recovery_port: u16,
     pub api_key: String,
 }
 
@@ -102,6 +103,7 @@ mod tests {
             r#"
 [server]
 port = 3001
+recovery_port = 3002
 api_key = "test-api-key"
 
 [[chains]]
@@ -133,6 +135,7 @@ chain_type = "evm"
             r#"
 [server]
 port = 3001
+recovery_port = 3002
 api_key = ""
 
 [[chains]]
@@ -152,6 +155,7 @@ required_keys = 2
             r#"
 [server]
 port = 3001
+recovery_port = 3002
 api_key = "test-api-key"
 chains = []
 "#,
@@ -166,6 +170,7 @@ chains = []
             r#"
 [server]
 port = 3001
+recovery_port = 3002
 api_key = "test-api-key"
 
 [[chains]]
@@ -185,6 +190,7 @@ required_keys = 1
             r#"
 [server]
 port = 3001
+recovery_port = 3002
 api_key = "test-api-key"
 
 [[chains]]
@@ -204,6 +210,7 @@ required_keys = 2
             r#"
 [server]
 port = 3001
+recovery_port = 3002
 api_key = "test-api-key"
 
 [[chains]]

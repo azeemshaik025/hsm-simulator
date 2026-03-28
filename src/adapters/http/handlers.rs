@@ -1,24 +1,33 @@
 use super::requests::{BtcSignRequest, EvmSignRequest};
 use super::responses::{BtcKeyInfoResponse, EvmKeyInfoResponse, HsmApiResponse, SignResponse};
+use super::server::HsmState;
 use crate::core::error::{AccountError, HsmError};
 use crate::ports::{HsmAccountPort, HsmSignRequest};
-use crate::service::hsm_service::HsmAccountService;
 use axum::{
     extract::State,
     http::StatusCode,
     response::{IntoResponse, Response},
     Json,
 };
-use std::sync::Arc;
 
 pub async fn health() -> impl IntoResponse {
     Json(ok_response(()))
 }
 
 pub async fn sign_btc_request(
-    State(service): State<Arc<HsmAccountService>>,
+    State(state): State<HsmState>,
     Json(payload): Json<BtcSignRequest>,
 ) -> Response {
+    if let Ok(Some(_)) = state.store.get_recoverable_session() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(error_response(
+                "HSM paused — recover the previous session before signing new transactions.",
+            )),
+        )
+            .into_response();
+    }
+
     let psbt = match hex::decode(&payload.psbt) {
         Ok(bytes) => bytes,
         Err(e) => {
@@ -30,14 +39,17 @@ pub async fn sign_btc_request(
         }
     };
 
-    match service.sign(HsmSignRequest::Bitcoin { psbt }) {
-        Ok(tx_hash) => (
-            StatusCode::OK,
-            Json(ok_response(SignResponse {
-                signature: tx_hash.to_string(),
-            })),
-        )
-            .into_response(),
+    match state.service.sign(HsmSignRequest::Bitcoin { psbt }) {
+        Ok(tx_hash) => {
+            tracing::info!("BTC transaction signed");
+            (
+                StatusCode::OK,
+                Json(ok_response(SignResponse {
+                    signature: tx_hash.to_string(),
+                })),
+            )
+                .into_response()
+        }
         Err(e) => {
             tracing::error!("BTC signing failed: {}", e);
             let status = match &e {
@@ -53,9 +65,19 @@ pub async fn sign_btc_request(
 }
 
 pub async fn sign_evm_request(
-    State(service): State<Arc<HsmAccountService>>,
+    State(state): State<HsmState>,
     Json(payload): Json<EvmSignRequest>,
 ) -> Response {
+    if let Ok(Some(_)) = state.store.get_recoverable_session() {
+        return (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(error_response(
+                "HSM paused — recover the previous session before signing new transactions.",
+            )),
+        )
+            .into_response();
+    }
+
     let message_hash = match hex::decode(&payload.message_hash) {
         Ok(bytes) => bytes,
         Err(e) => {
@@ -70,14 +92,17 @@ pub async fn sign_evm_request(
         }
     };
 
-    match service.sign(HsmSignRequest::Evm { message_hash }) {
-        Ok(tx_hash) => (
-            StatusCode::OK,
-            Json(ok_response(SignResponse {
-                signature: tx_hash.to_string(),
-            })),
-        )
-            .into_response(),
+    match state.service.sign(HsmSignRequest::Evm { message_hash }) {
+        Ok(tx_hash) => {
+            tracing::info!("EVM message signed");
+            (
+                StatusCode::OK,
+                Json(ok_response(SignResponse {
+                    signature: tx_hash.to_string(),
+                })),
+            )
+                .into_response()
+        }
         Err(e) => {
             tracing::error!("EVM signing failed: {}", e);
             let status = match &e {
@@ -89,8 +114,8 @@ pub async fn sign_evm_request(
     }
 }
 
-pub async fn btc_key_info(State(service): State<Arc<HsmAccountService>>) -> Response {
-    match service.btc_key_info() {
+pub async fn btc_key_info(State(state): State<HsmState>) -> Response {
+    match state.service.btc_key_info() {
         Ok(info) => (
             StatusCode::OK,
             Json(ok_response(BtcKeyInfoResponse {
@@ -112,8 +137,8 @@ pub async fn btc_key_info(State(service): State<Arc<HsmAccountService>>) -> Resp
     }
 }
 
-pub async fn evm_key_info(State(service): State<Arc<HsmAccountService>>) -> Response {
-    match service.evm_key_info() {
+pub async fn evm_key_info(State(state): State<HsmState>) -> Response {
+    match state.service.evm_key_info() {
         Ok(info) => (
             StatusCode::OK,
             Json(ok_response(EvmKeyInfoResponse {

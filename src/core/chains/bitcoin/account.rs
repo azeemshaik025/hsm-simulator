@@ -89,15 +89,13 @@ impl BtcAccount {
 
         let builder = TaprootBuilder::new()
             .add_leaf(0, script.clone())
-            .map_err(|e| {
-                tracing::error!("Failed to add leaf to taproot builder: {:#?}", e);
+            .map_err(|_| {
                 AccountError::TaprootConstructionError(
                     "Failed to add leaf to taproot builder".to_string(),
                 )
             })?;
 
-        let taproot_spend_info = builder.finalize(secp, internal_key).map_err(|e| {
-            tracing::error!("Failed to finalize taproot spend info: {:#?}", e);
+        let taproot_spend_info = builder.finalize(secp, internal_key).map_err(|_| {
             AccountError::TaprootConstructionError(
                 "Failed to finalize taproot spend info".to_string(),
             )
@@ -106,7 +104,6 @@ impl BtcAccount {
         let control_block = taproot_spend_info
             .control_block(&(script.clone(), LeafVersion::TapScript))
             .ok_or_else(|| {
-                tracing::error!("Failed to construct control block");
                 AccountError::TaprootConstructionError(
                     "Failed to construct control block".to_string(),
                 )
@@ -134,17 +131,34 @@ impl BtcAccount {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
+        // Collect tap_internal_key per input before psbt is partially moved into unsigned_tx.
+        // Used below to skip inputs that don't belong to this HSM key.
+        let tap_internal_keys: Vec<Option<XOnlyPublicKey>> = psbt
+            .inputs
+            .iter()
+            .map(|input| input.tap_internal_key)
+            .collect();
+
         let mut tx = psbt.unsigned_tx;
 
-        let sighash_type = TapSighashType::Default;
+        // SIGHASH_DEFAULT (0x00) omits the sighash type byte from the signature (BIP341 §default-sighash-type),
+        // yielding a 64-byte Schnorr signature instead of 65. bitcoin::taproot::Signature serialises
+        // this correctly when sighash_type == TapSighashType::Default.
+        const SIGHASH_TYPE: TapSighashType = TapSighashType::Default;
         let prevouts = Prevouts::All(&previous_outputs);
         let input_len = tx.input.len();
 
         let mut sighasher = SighashCache::new(&mut tx);
 
         for input_index in 0..input_len {
+            // Only sign inputs whose tap_internal_key matches this HSM key.
+            // In a multi-party PSBT the same transaction may contain inputs owned by other keys.
+            if tap_internal_keys[input_index] != Some(self.internal_key) {
+                continue;
+            }
+
             let sighash = sighasher
-                .taproot_key_spend_signature_hash(input_index, &prevouts, sighash_type)
+                .taproot_key_spend_signature_hash(input_index, &prevouts, SIGHASH_TYPE)
                 .map_err(|_| {
                     AccountError::SigningError("Failed to construct sighash".to_string())
                 })?;
@@ -154,7 +168,7 @@ impl BtcAccount {
 
             let signature = bitcoin::taproot::Signature {
                 signature,
-                sighash_type,
+                sighash_type: SIGHASH_TYPE,
             };
 
             match sighasher.witness_mut(input_index) {
@@ -162,7 +176,6 @@ impl BtcAccount {
                     witness.push(signature.to_vec());
                 }
                 None => {
-                    tracing::error!("Failed to get witness for input index {}", input_index);
                     return Err(AccountError::WitnessError(input_index));
                 }
             };

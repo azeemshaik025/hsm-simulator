@@ -15,12 +15,36 @@ Both paths live in one address. From the outside, you can't tell the backup exis
 
 ## Run it
 
+**1. Configure**
+
 ```bash
-cp Settings.example.toml Settings.toml  # set your api_key and recovery keys
+cp Settings.example.toml Settings.toml
+```
+
+Edit `Settings.toml` — set your `api_key` and the `recovery_public_keys` / `required_keys` for your admin set. `Settings.example.toml` ships with demo keys for local testing; replace them with your own x-only public keys (32-byte hex) before using on mainnet.
+
+**2. Start the HSM**
+
+```bash
 cargo run
 ```
 
-See `Settings.example.toml` for all config options. The server starts on port 3001 and prints recovery info at startup — save it.
+See `Settings.example.toml` for all config options. Two servers start on every run:
+
+- **HSM server** (default port 3001) — handles signing and key-info requests.
+- **Recovery server** (default port 3002) — exposes session state to the frontend.
+
+If a recoverable session is waiting when the HSM starts, a `WARN` is printed to the terminal and all `/btc/sign` and `/evm/sign` requests return `503 Service Unavailable` until that session is marked as recovered.
+
+## Recovery flow
+
+Sessions are tracked in `sessions.json`. At most one session is ever in the `recoverable` state at a time — when a new session is created, any existing recoverable session is trimmed and the just-displaced active session becomes the single recoverable one.
+
+The frontend at `http://localhost:3000` handles recovery inline on the main page (`/`):
+
+- When a recoverable session is detected, the main page replaces the normal signing UI with a recovery panel.
+- Once recovery is complete the normal signing UI reappears automatically — no page reload required.
+- There is no separate `/recovery` route.
 
 ## Tests
 

@@ -1,11 +1,3 @@
-use clap::ValueEnum;
-
-#[derive(Clone, ValueEnum)]
-pub enum Mode {
-    Normal,
-    Recovery,
-}
-
 #[derive(Debug, Clone, PartialEq)]
 #[allow(dead_code)]
 pub enum Chain {

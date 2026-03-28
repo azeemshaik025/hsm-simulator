@@ -9,14 +9,19 @@ bitcoin = { version = "0.32.5", features = ["rand", "rand-std", "serde"] }
 secp256k1 = { version = "0.30.0", features = ["rand"] }
 serde = { version = "1.0.217", features = ["derive"] }
 serde_json = "1.0.138"
-tokio = { version = "1.43.0", features = ["rt-multi-thread", "macros", "signal", "net"] }
+tokio = { version = "1.43.0", features = [
+    "rt-multi-thread",
+    "macros",
+    "signal",
+    "net",
+] }
 tracing = "0.1.41"
-tracing-subscriber = "0.3.19"
+tracing-subscriber = { version = "0.3.19", features = ["env-filter"] }
 tower-http = { version = "0.6.2", features = ["trace", "cors"] }
 ethers = "2.0.14"
 thiserror = "2.0.12"
 hex = "0.4.3"
-clap = { version = "4", features = ["derive"] }
 config = "0.14"
+chrono = { version = "0.4", features = ["serde"] }
 [dev-dependencies]
 tempfile = "3"
