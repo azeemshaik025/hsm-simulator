@@ -1,22 +1,22 @@
 "use client";
 
-import { useState } from "react";
-import Image from "next/image";
-import { signBtc, signEvm } from "@/lib/hsm-client";
 import { detectChain } from "@/lib/chain-utils";
-import { getEvmChains, EvmChain, EvmToken } from "@/lib/evm-chains";
+import { EvmChain, EvmToken, getEvmChains } from "@/lib/evm-chains";
+import { signBtc, signEvm } from "@/lib/hsm-client";
 import { Chain, Network } from "@/lib/types";
 import {
   ArrowUpRight,
-  Loader2,
-  CheckCircle2,
-  XCircle,
   Bitcoin,
-  ExternalLink,
-  Copy,
   Check,
+  CheckCircle2,
   ChevronDown,
+  Copy,
+  ExternalLink,
+  Loader2,
+  XCircle,
 } from "lucide-react";
+import Image from "next/image";
+import { useState } from "react";
 
 interface SendTransactionProps {
   apiKey: string;
@@ -267,7 +267,7 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
                 className="w-full flex items-center justify-between bg-bg-subtle border border-border rounded-lg text-sm text-fg py-2.5 px-3 cursor-pointer hover:border-fg-muted/40 transition-colors"
               >
                 <div className="flex items-center gap-2">
-                  <Image src={selectedEvmChain.icon} alt={selectedEvmChain.name} width={18} height={18} className="rounded-full" style={{ width: "auto", height: "auto" }} />
+                  <Image src={selectedEvmChain.icon} alt={selectedEvmChain.name} width={18} height={18} className="rounded-full w-[18px] h-[18px]" />
                   <span>{selectedEvmChain.name}</span>
                 </div>
                 <ChevronDown className="w-4 h-4 text-fg-muted" />
@@ -282,7 +282,7 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
                         c.id === selectedEvmChain.id ? "bg-bg-subtle" : ""
                       }`}
                     >
-                      <Image src={c.icon} alt={c.name} width={18} height={18} className="rounded-full" style={{ width: "auto", height: "auto" }} />
+                      <Image src={c.icon} alt={c.name} width={18} height={18} className="rounded-full w-[18px] h-[18px]" />
                       <span>{c.name}</span>
                     </button>
                   ))}
@@ -302,7 +302,7 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
                 className="w-full flex items-center justify-between bg-bg-subtle border border-border rounded-lg text-sm text-fg py-2.5 px-3 cursor-pointer hover:border-fg-muted/40 transition-colors"
               >
                 <div className="flex items-center gap-2">
-                  <Image src={selectedToken.icon} alt={selectedToken.symbol} width={18} height={18} className="rounded-full" style={{ width: "auto", height: "auto" }} />
+                  <Image src={selectedToken.icon} alt={selectedToken.symbol} width={18} height={18} className="rounded-full w-[18px] h-[18px]" />
                   <span>{selectedToken.symbol}</span>
                   <span className="text-fg-muted text-xs">{selectedToken.name}</span>
                 </div>
@@ -318,7 +318,7 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
                         t.symbol === selectedToken.symbol ? "bg-bg-subtle" : ""
                       }`}
                     >
-                      <Image src={t.icon} alt={t.symbol} width={18} height={18} className="rounded-full" style={{ width: "auto", height: "auto" }} />
+                      <Image src={t.icon} alt={t.symbol} width={18} height={18} className="rounded-full w-[18px] h-[18px]" />
                       <span>{t.symbol}</span>
                       <span className="text-fg-muted text-xs">{t.name}</span>
                     </button>

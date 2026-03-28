@@ -1,6 +1,7 @@
 use super::handlers;
 use super::middleware::{api_key_auth, ApiKey};
 use crate::service::hsm_service::HsmAccountService;
+use crate::sessions::SessionStore;
 use crate::settings::Settings;
 use axum::{
     middleware,
@@ -8,16 +9,25 @@ use axum::{
     Extension, Router,
 };
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::net::TcpListener;
 use tower_http::cors::CorsLayer;
-use tower_http::trace::TraceLayer;
+
+#[derive(Clone)]
+pub struct HsmState {
+    pub service: Arc<HsmAccountService>,
+    pub store: Arc<SessionStore>,
+}
 
 pub async fn run(
     settings: Settings,
     service: Arc<HsmAccountService>,
+    store: Arc<SessionStore>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let port = settings.server.port;
     let api_key = settings.server.api_key;
+
+    let state = HsmState { service, store };
 
     let protected_routes = Router::new()
         .route("/btc/sign", post(handlers::sign_btc_request))
@@ -31,18 +41,37 @@ pub async fn run(
         .merge(protected_routes)
         .layer(Extension(ApiKey(api_key)))
         .layer(CorsLayer::permissive())
-        .layer(TraceLayer::new_for_http())
-        .with_state(service);
+        .layer(axum::middleware::from_fn(request_logger))
+        .with_state(state);
 
     let addr = format!("0.0.0.0:{}", port);
     let listener = TcpListener::bind(&addr).await?;
-    tracing::info!("HSM Simulator listening on {}", addr);
+    tracing::info!("Listening on {}", addr);
 
     axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
+    tracing::info!("Server stopped");
     Ok(())
+}
+
+async fn request_logger(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    let method = request.method().clone();
+    let path = request.uri().path().to_string();
+    let start = Instant::now();
+
+    let response = next.run(request).await;
+
+    let duration = start.elapsed();
+    let status = response.status().as_u16();
+
+    tracing::info!("{} {} {} {}ms", method, path, status, duration.as_millis());
+
+    response
 }
 
 pub async fn shutdown_signal() {

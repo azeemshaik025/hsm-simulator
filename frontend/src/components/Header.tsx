@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { checkHealth } from "@/lib/hsm-client";
 import { Network } from "@/lib/types";
 import { Shield } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
 
 interface HeaderProps {
   network: Network;
@@ -12,6 +14,7 @@ interface HeaderProps {
 
 export default function Header({ network, onNetworkChange }: HeaderProps) {
   const [online, setOnline] = useState<boolean | null>(null);
+  const pathname = usePathname();
 
   useEffect(() => {
     const check = async () => setOnline(await checkHealth());
@@ -44,14 +47,29 @@ export default function Header({ network, onNetworkChange }: HeaderProps) {
           </div>
         </div>
 
-        <button
-          onClick={() =>
-            onNetworkChange(network === "testnet" ? "mainnet" : "testnet")
-          }
-          className="text-xs px-2.5 py-1 rounded-md border border-border text-fg-secondary hover:text-fg hover:border-border-hover transition-colors cursor-pointer"
-        >
-          {network === "testnet" ? "Testnet" : "Mainnet"}
-        </button>
+        <div className="flex items-center gap-3">
+          <nav className="flex items-center gap-1">
+            <Link
+              href="/"
+              className={`text-xs px-2.5 py-1 rounded-md transition-colors ${
+                pathname === "/"
+                  ? "bg-bg-subtle text-fg font-medium"
+                  : "text-fg-muted hover:text-fg"
+              }`}
+            >
+              Signing
+            </Link>
+          </nav>
+
+          <button
+            onClick={() =>
+              onNetworkChange(network === "testnet" ? "mainnet" : "testnet")
+            }
+            className="text-xs px-2.5 py-1 rounded-md border border-border text-fg-secondary hover:text-fg hover:border-border-hover transition-colors cursor-pointer"
+          >
+            {network === "testnet" ? "Testnet" : "Mainnet"}
+          </button>
+        </div>
       </div>
     </header>
   );
