@@ -54,7 +54,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-
     // Warn if a recoverable session is waiting
     if let Ok(Some(session)) = store.get_recoverable_session() {
         if session.evm_only {

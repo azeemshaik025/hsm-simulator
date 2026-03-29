@@ -194,7 +194,14 @@ mod tests {
     fn test_create_session() {
         let (store, _file) = test_store();
         let session = store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
+            .create_session(
+                "pub1".into(),
+                "int1".into(),
+                "cb1".into(),
+                "sc1".into(),
+                false,
+                None,
+            )
             .unwrap();
 
         assert_eq!(session.id, 1);
@@ -206,10 +213,24 @@ mod tests {
     fn test_create_second_session_marks_first_recoverable() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
+            .create_session(
+                "pub1".into(),
+                "int1".into(),
+                "cb1".into(),
+                "sc1".into(),
+                false,
+                None,
+            )
             .unwrap();
         store
-            .create_session("pub2".into(), "int2".into(), "cb2".into(), "sc2".into(), false, None)
+            .create_session(
+                "pub2".into(),
+                "int2".into(),
+                "cb2".into(),
+                "sc2".into(),
+                false,
+                None,
+            )
             .unwrap();
 
         let sessions = store.load_all().unwrap();
@@ -224,7 +245,14 @@ mod tests {
     fn test_get_session() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
+            .create_session(
+                "pub1".into(),
+                "int1".into(),
+                "cb1".into(),
+                "sc1".into(),
+                false,
+                None,
+            )
             .unwrap();
 
         assert!(store.get_session(1).unwrap().is_some());
@@ -235,11 +263,25 @@ mod tests {
     fn test_mark_recovered() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
+            .create_session(
+                "pub1".into(),
+                "int1".into(),
+                "cb1".into(),
+                "sc1".into(),
+                false,
+                None,
+            )
             .unwrap();
         // Create second session so first becomes recoverable
         store
-            .create_session("pub2".into(), "int2".into(), "cb2".into(), "sc2".into(), false, None)
+            .create_session(
+                "pub2".into(),
+                "int2".into(),
+                "cb2".into(),
+                "sc2".into(),
+                false,
+                None,
+            )
             .unwrap();
 
         assert!(store.mark_recovered(1).unwrap());
@@ -252,7 +294,14 @@ mod tests {
     fn test_mark_recovered_active_session_fails() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
+            .create_session(
+                "pub1".into(),
+                "int1".into(),
+                "cb1".into(),
+                "sc1".into(),
+                false,
+                None,
+            )
             .unwrap();
 
         // Can't recover an active session
