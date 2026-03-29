@@ -12,6 +12,8 @@ use secp256k1::rand::rngs::OsRng;
 pub struct HsmAccountService {
     btc_account: Option<BtcAccount>,
     evm_account: Option<EvmAccount>,
+    evm_contract_address: Option<String>,
+    evm_timelock_seconds: u64,
 }
 
 impl HsmAccountService {
@@ -23,14 +25,21 @@ impl HsmAccountService {
 
         let mut btc_account = None;
         let mut evm_account = None;
+        let mut evm_contract_address: Option<String> = None;
+        let mut evm_timelock_seconds: u64 = 120;
 
         for chain in chains {
             match chain {
                 ChainConfig::Bitcoin { .. } => {
                     btc_account = Some(Self::build_btc_account(chain, keypair)?);
                 }
-                ChainConfig::Evm {} => {
+                ChainConfig::Evm {
+                    contract_address,
+                    timelock_seconds,
+                } => {
                     evm_account = Some(Self::build_evm_account(&private_key_bytes)?);
+                    evm_contract_address = contract_address;
+                    evm_timelock_seconds = timelock_seconds.unwrap_or(120);
                 }
             }
         }
@@ -45,6 +54,8 @@ impl HsmAccountService {
         Ok(HsmAccountService {
             btc_account,
             evm_account,
+            evm_contract_address,
+            evm_timelock_seconds,
         })
     }
 
@@ -92,6 +103,14 @@ impl HsmAccountService {
             .map(|a| a.key_info())
             .ok_or_else(|| HsmError::Config("EVM chain not configured".into()))
     }
+
+    pub fn evm_contract_address(&self) -> Option<&str> {
+        self.evm_contract_address.as_deref()
+    }
+
+    pub fn evm_timelock_seconds(&self) -> u64 {
+        self.evm_timelock_seconds
+    }
 }
 
 impl HsmAccountPort for HsmAccountService {
@@ -129,7 +148,10 @@ mod tests {
                 recovery_public_keys: vec![test_pubkey_hex(), test_pubkey_hex()],
                 required_keys: 2,
             },
-            ChainConfig::Evm {},
+            ChainConfig::Evm {
+                contract_address: None,
+                timelock_seconds: None,
+            },
         ])
         .unwrap()
     }

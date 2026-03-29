@@ -58,3 +58,25 @@ export async function markRecovered(
 ): Promise<ApiResponse<null>> {
   return request<null>("PATCH", `/sessions/${id}/recovered`, apiKey);
 }
+
+export interface EvmPrepareRequest {
+  contract_address: string;
+  to: string;
+  calldata: string;       // hex without 0x prefix, empty string for plain ETH transfer
+  value_wei: string;      // decimal string representation
+  admin_signatures: string[]; // 65-byte hex without 0x prefix, one per admin key
+  chain_id: number;
+}
+
+export interface EvmPrepareResult {
+  eip712_hash: string;        // 64-char hex, no 0x
+  propose_calldata: string;   // ABI-encoded hex, no 0x
+  execute_calldata: string;   // ABI-encoded hex, no 0x
+}
+
+export async function prepareEvmRecovery(
+  apiKey: string,
+  req: EvmPrepareRequest,
+): Promise<ApiResponse<EvmPrepareResult>> {
+  return request<EvmPrepareResult>("POST", "/recovery/evm/prepare", apiKey, req);
+}

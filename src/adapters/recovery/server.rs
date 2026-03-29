@@ -35,6 +35,10 @@ pub async fn run(
         .route("/sessions/{id}", get(handlers::get_session))
         .route("/sessions/{id}/recovered", patch(handlers::mark_recovered))
         .route("/recovery/btc/prepare", post(handlers::prepare_recovery))
+        .route(
+            "/recovery/evm/prepare",
+            post(handlers::prepare_evm_recovery),
+        )
         .layer(middleware::from_fn(api_key_auth));
 
     let app = Router::new()
@@ -49,8 +53,11 @@ pub async fn run(
     let listener = TcpListener::bind(&addr).await?;
     tracing::info!("Recovery server listening on {}", addr);
 
-    axum::serve(listener, app).await?;
+    axum::serve(listener, app)
+        .with_graceful_shutdown(crate::adapters::http::server::shutdown_signal())
+        .await?;
 
+    tracing::info!("Recovery server stopped");
     Ok(())
 }
 

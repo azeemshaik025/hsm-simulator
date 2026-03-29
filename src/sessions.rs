@@ -1,6 +1,9 @@
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Mutex;
 
+// NOTE: This path is relative. The binary must be run from the project root
+// for session persistence to work correctly.
 const DEFAULT_SESSIONS_FILE: &str = "sessions.json";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -20,10 +23,19 @@ pub struct Session {
     pub control_block: String,
     pub script_hex: String,
     pub created_at: String,
+    /// When true, this session was created for an EVM-only config (no Bitcoin Taproot data).
+    #[serde(default)]
+    pub evm_only: bool,
+    /// HSM Ethereum address at session creation (EVM-only sessions only).
+    #[serde(default)]
+    pub evm_address: Option<String>,
 }
 
 pub struct SessionStore {
     path: PathBuf,
+    /// Guards all file I/O to prevent concurrent reads/writes from corrupting
+    /// the JSON on disk.
+    io_lock: Mutex<()>,
 }
 
 impl Default for SessionStore {
@@ -36,14 +48,24 @@ impl SessionStore {
     pub fn new() -> Self {
         Self {
             path: PathBuf::from(DEFAULT_SESSIONS_FILE),
+            io_lock: Mutex::new(()),
         }
     }
 
     pub fn with_path(path: impl Into<PathBuf>) -> Self {
-        Self { path: path.into() }
+        Self {
+            path: path.into(),
+            io_lock: Mutex::new(()),
+        }
     }
 
     pub fn load_all(&self) -> Result<Vec<Session>, Box<dyn std::error::Error>> {
+        let _guard = self.io_lock.lock().unwrap();
+        self.load_all_locked()
+    }
+
+    /// Inner load that assumes the caller already holds `io_lock`.
+    fn load_all_locked(&self) -> Result<Vec<Session>, Box<dyn std::error::Error>> {
         if !self.path.exists() {
             return Ok(vec![]);
         }
@@ -55,9 +77,14 @@ impl SessionStore {
         Ok(sessions)
     }
 
-    fn save_all(&self, sessions: &[Session]) -> Result<(), Box<dyn std::error::Error>> {
+    /// Atomically write `sessions` by writing to a temp file first, then renaming.
+    /// Assumes the caller already holds `io_lock`.
+    fn save_all_locked(&self, sessions: &[Session]) -> Result<(), Box<dyn std::error::Error>> {
         let content = serde_json::to_string_pretty(sessions)?;
-        std::fs::write(&self.path, content)?;
+        // Write to a sibling temp file then rename for an atomic update.
+        let tmp_path = self.path.with_extension("json.tmp");
+        std::fs::write(&tmp_path, &content)?;
+        std::fs::rename(&tmp_path, &self.path)?;
         Ok(())
     }
 
@@ -70,8 +97,11 @@ impl SessionStore {
         internal_key: String,
         control_block: String,
         script_hex: String,
+        evm_only: bool,
+        evm_address: Option<String>,
     ) -> Result<Session, Box<dyn std::error::Error>> {
-        let mut sessions = self.load_all()?;
+        let _guard = self.io_lock.lock().unwrap();
+        let mut sessions = self.load_all_locked()?;
 
         // Trim all existing Recoverable sessions — only the newly displaced one survives
         sessions.retain(|s| s.status != SessionStatus::Recoverable);
@@ -92,21 +122,25 @@ impl SessionStore {
             control_block,
             script_hex,
             created_at: chrono::Utc::now().to_rfc3339(),
+            evm_only,
+            evm_address,
         };
 
         sessions.push(session.clone());
-        self.save_all(&sessions)?;
+        self.save_all_locked(&sessions)?;
 
         Ok(session)
     }
 
     pub fn get_session(&self, id: u64) -> Result<Option<Session>, Box<dyn std::error::Error>> {
-        let sessions = self.load_all()?;
+        let _guard = self.io_lock.lock().unwrap();
+        let sessions = self.load_all_locked()?;
         Ok(sessions.into_iter().find(|s| s.id == id))
     }
 
     pub fn mark_recovered(&self, id: u64) -> Result<bool, Box<dyn std::error::Error>> {
-        let mut sessions = self.load_all()?;
+        let _guard = self.io_lock.lock().unwrap();
+        let mut sessions = self.load_all_locked()?;
         let mut found = false;
 
         for session in sessions.iter_mut() {
@@ -118,14 +152,15 @@ impl SessionStore {
         }
 
         if found {
-            self.save_all(&sessions)?;
+            self.save_all_locked(&sessions)?;
         }
 
         Ok(found)
     }
 
     pub fn get_recoverable_session(&self) -> Result<Option<Session>, Box<dyn std::error::Error>> {
-        let sessions = self.load_all()?;
+        let _guard = self.io_lock.lock().unwrap();
+        let sessions = self.load_all_locked()?;
         Ok(sessions
             .into_iter()
             .find(|s| s.status == SessionStatus::Recoverable))
@@ -159,7 +194,7 @@ mod tests {
     fn test_create_session() {
         let (store, _file) = test_store();
         let session = store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into())
+            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
             .unwrap();
 
         assert_eq!(session.id, 1);
@@ -171,10 +206,10 @@ mod tests {
     fn test_create_second_session_marks_first_recoverable() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into())
+            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
             .unwrap();
         store
-            .create_session("pub2".into(), "int2".into(), "cb2".into(), "sc2".into())
+            .create_session("pub2".into(), "int2".into(), "cb2".into(), "sc2".into(), false, None)
             .unwrap();
 
         let sessions = store.load_all().unwrap();
@@ -189,7 +224,7 @@ mod tests {
     fn test_get_session() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into())
+            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
             .unwrap();
 
         assert!(store.get_session(1).unwrap().is_some());
@@ -200,11 +235,11 @@ mod tests {
     fn test_mark_recovered() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into())
+            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
             .unwrap();
         // Create second session so first becomes recoverable
         store
-            .create_session("pub2".into(), "int2".into(), "cb2".into(), "sc2".into())
+            .create_session("pub2".into(), "int2".into(), "cb2".into(), "sc2".into(), false, None)
             .unwrap();
 
         assert!(store.mark_recovered(1).unwrap());
@@ -217,7 +252,7 @@ mod tests {
     fn test_mark_recovered_active_session_fails() {
         let (store, _file) = test_store();
         store
-            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into())
+            .create_session("pub1".into(), "int1".into(), "cb1".into(), "sc1".into(), false, None)
             .unwrap();
 
         // Can't recover an active session
@@ -234,13 +269,13 @@ mod tests {
     fn test_only_one_recoverable_after_multiple_sessions() {
         let (store, _file) = test_store();
         store
-            .create_session("a".into(), "b".into(), "c".into(), "d".into())
+            .create_session("a".into(), "b".into(), "c".into(), "d".into(), false, None)
             .unwrap();
         store
-            .create_session("e".into(), "f".into(), "g".into(), "h".into())
+            .create_session("e".into(), "f".into(), "g".into(), "h".into(), false, None)
             .unwrap();
         store
-            .create_session("i".into(), "j".into(), "k".into(), "l".into())
+            .create_session("i".into(), "j".into(), "k".into(), "l".into(), false, None)
             .unwrap();
 
         let sessions = store.load_all().unwrap();
@@ -263,7 +298,7 @@ mod tests {
     fn test_get_recoverable_session_none() {
         let (store, _file) = test_store();
         store
-            .create_session("a".into(), "b".into(), "c".into(), "d".into())
+            .create_session("a".into(), "b".into(), "c".into(), "d".into(), false, None)
             .unwrap();
         assert!(store.get_recoverable_session().unwrap().is_none());
     }
@@ -272,10 +307,10 @@ mod tests {
     fn test_get_recoverable_session_some() {
         let (store, _file) = test_store();
         store
-            .create_session("a".into(), "b".into(), "c".into(), "d".into())
+            .create_session("a".into(), "b".into(), "c".into(), "d".into(), false, None)
             .unwrap();
         store
-            .create_session("e".into(), "f".into(), "g".into(), "h".into())
+            .create_session("e".into(), "f".into(), "g".into(), "h".into(), false, None)
             .unwrap();
         let session = store
             .get_recoverable_session()
@@ -288,17 +323,34 @@ mod tests {
     fn test_increments_ids() {
         let (store, _file) = test_store();
         let s1 = store
-            .create_session("a".into(), "b".into(), "c".into(), "d".into())
+            .create_session("a".into(), "b".into(), "c".into(), "d".into(), false, None)
             .unwrap();
         let s2 = store
-            .create_session("e".into(), "f".into(), "g".into(), "h".into())
+            .create_session("e".into(), "f".into(), "g".into(), "h".into(), false, None)
             .unwrap();
         let s3 = store
-            .create_session("i".into(), "j".into(), "k".into(), "l".into())
+            .create_session("i".into(), "j".into(), "k".into(), "l".into(), false, None)
             .unwrap();
 
         assert_eq!(s1.id, 1);
         assert_eq!(s2.id, 2);
         assert_eq!(s3.id, 3);
+    }
+
+    #[test]
+    fn test_create_evm_only_session() {
+        let (store, _file) = test_store();
+        let session = store
+            .create_session(
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
+                true,
+                Some("0xabc".into()),
+            )
+            .unwrap();
+        assert!(session.evm_only);
+        assert_eq!(session.evm_address.as_deref(), Some("0xabc"));
     }
 }

@@ -4,7 +4,7 @@ import { BtcBalance, EvmBalance, fetchBtcBalance, fetchEvmBalances } from "@/lib
 import { deriveBtcAddress } from "@/lib/chain-utils";
 import { getBtcKeyInfo, getEvmKeyInfo } from "@/lib/hsm-client";
 import { BtcKeyInfo, EvmKeyInfo, Network } from "@/lib/types";
-import { Bitcoin, Check, Copy, Cpu, RefreshCw } from "lucide-react";
+import { Bitcoin, Check, Copy, Cpu, ExternalLink, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -18,11 +18,15 @@ function AddressCard({
   label,
   address,
   color,
+  faucetUrl,
+  faucetLabel,
 }: {
   icon: React.ElementType;
   label: string;
   address: string | null;
   color: string;
+  faucetUrl?: string;
+  faucetLabel?: string;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -62,6 +66,18 @@ function AddressCard({
         </button>
       ) : (
         <span className="text-xs text-fg-muted">Not configured</span>
+      )}
+
+      {faucetUrl && (
+        <a
+          href={faucetUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 flex items-center gap-1 text-xs text-fg-muted hover:text-fg transition-colors w-fit"
+        >
+          <ExternalLink className="w-3 h-3" />
+          {faucetLabel ?? "Get testnet funds"}
+        </a>
       )}
     </div>
   );
@@ -139,15 +155,19 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <AddressCard
           icon={Bitcoin}
-          label="Bitcoin"
+          label="Bitcoin (Testnet4)"
           address={btcAddress}
           color="#F7931A"
+          faucetUrl="https://mempool.space/testnet4/faucet"
+          faucetLabel="Bitcoin Testnet4 faucet"
         />
         <AddressCard
           icon={Cpu}
-          label="Ethereum"
+          label="Ethereum (Sepolia)"
           address={evmInfo?.address ?? null}
           color="#627EEA"
+          faucetUrl="https://sepoliafaucet.com"
+          faucetLabel="Sepolia faucet"
         />
       </div>
 

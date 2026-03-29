@@ -311,6 +311,8 @@ mod tests {
             control_block: String::new(),
             script_hex: String::new(),
             created_at: String::new(),
+            evm_only: false,
+            evm_address: None,
         };
         let utxos = vec![UtxoInput {
             txid: "aa".repeat(32),
@@ -330,6 +332,8 @@ mod tests {
             control_block: String::new(),
             script_hex: String::new(),
             created_at: String::new(),
+            evm_only: false,
+            evm_address: None,
         };
         assert!(validate_inputs(&session, &[]).is_err());
     }
@@ -344,6 +348,8 @@ mod tests {
             control_block: String::new(),
             script_hex: String::new(),
             created_at: String::new(),
+            evm_only: false,
+            evm_address: None,
         };
         let utxos = vec![UtxoInput {
             txid: "aa".repeat(32),

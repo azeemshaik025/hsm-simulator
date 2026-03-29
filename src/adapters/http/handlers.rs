@@ -143,6 +143,8 @@ pub async fn evm_key_info(State(state): State<HsmState>) -> Response {
             StatusCode::OK,
             Json(ok_response(EvmKeyInfoResponse {
                 address: info.address,
+                contract_address: state.service.evm_contract_address().map(String::from),
+                timelock_seconds: state.service.evm_timelock_seconds(),
             })),
         )
             .into_response(),
