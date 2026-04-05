@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
+use std::io;
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 // NOTE: This path is relative. The binary must be run from the project root
 // for session persistence to work correctly.
@@ -59,8 +60,14 @@ impl SessionStore {
         }
     }
 
+    fn lock_io(&self) -> Result<MutexGuard<'_, ()>, Box<dyn std::error::Error>> {
+        self.io_lock
+            .lock()
+            .map_err(|_| io::Error::other("Session store lock poisoned").into())
+    }
+
     pub fn load_all(&self) -> Result<Vec<Session>, Box<dyn std::error::Error>> {
-        let _guard = self.io_lock.lock().unwrap();
+        let _guard = self.lock_io()?;
         self.load_all_locked()
     }
 
@@ -100,7 +107,7 @@ impl SessionStore {
         evm_only: bool,
         evm_address: Option<String>,
     ) -> Result<Session, Box<dyn std::error::Error>> {
-        let _guard = self.io_lock.lock().unwrap();
+        let _guard = self.lock_io()?;
         let mut sessions = self.load_all_locked()?;
 
         // Trim all existing Recoverable sessions — only the newly displaced one survives
@@ -133,13 +140,13 @@ impl SessionStore {
     }
 
     pub fn get_session(&self, id: u64) -> Result<Option<Session>, Box<dyn std::error::Error>> {
-        let _guard = self.io_lock.lock().unwrap();
+        let _guard = self.lock_io()?;
         let sessions = self.load_all_locked()?;
         Ok(sessions.into_iter().find(|s| s.id == id))
     }
 
     pub fn mark_recovered(&self, id: u64) -> Result<bool, Box<dyn std::error::Error>> {
-        let _guard = self.io_lock.lock().unwrap();
+        let _guard = self.lock_io()?;
         let mut sessions = self.load_all_locked()?;
         let mut found = false;
 
@@ -159,7 +166,7 @@ impl SessionStore {
     }
 
     pub fn get_recoverable_session(&self) -> Result<Option<Session>, Box<dyn std::error::Error>> {
-        let _guard = self.io_lock.lock().unwrap();
+        let _guard = self.lock_io()?;
         let sessions = self.load_all_locked()?;
         Ok(sessions
             .into_iter()

@@ -215,3 +215,8 @@ forge test
 | Bitcoin recovery rejects keys | `Settings.toml` must match the keys from when that session was created.    |
 | EVM send via contract fails   | Check that the contract address in the UI matches your deployed `EVMAccount`. |
 | Header shows Offline          | Ensure the signing API is on port **3001** (or set `NEXT_PUBLIC_HSM_URL`). |
+| Signing returns 503 unexpectedly | Check `sessions.json` exists and is readable/writable; signing now fails closed if recovery state can't be read safely. |
+
+## References
+
+- Bitcoin concepts reference: [learnmeabitcoin.com](https://learnmeabitcoin.com/)
