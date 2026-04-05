@@ -13,8 +13,9 @@ import "../src/EVMAccount.sol";
 ///   key 0x3 → 0x6813Eb9362372EEF6200f3b1dbC3f819671cBA69
 ///
 /// The HSM key must be provided via HSM_KEY env var (the Ethereum address shown
-/// by GET /evm/key-info after starting the HSM). The HSM generates a fresh key
-/// on every run, so re-deploy whenever the HSM private key changes.
+/// by GET /evm/key-info after starting the HSM). Deploy once per HSM session.
+/// After deployment, note the contract address and paste it directly into the UI
+/// (Send panel or Recovery panel) — no Settings.toml change or restart needed.
 ///
 /// Usage:
 ///   export HSM_KEY=0x<address from /evm/key-info>
@@ -61,10 +62,7 @@ contract Deploy is Script {
         console.log("Required signatures:   ", REQUIRED_ADMIN_SIGNATURES);
         console.log("Timelock period:       ", TIMELOCK_PERIOD, "seconds");
         console.log("");
-        console.log("Add to Settings.toml:");
-        console.log("  [[chains]]");
-        console.log("  chain_type = \"evm\"");
-        console.log("  contract_address = \"<address above>\"");
-        console.log("  timelock_seconds = 120");
+        console.log("Paste the contract address into the UI (Send or Recovery) when prompted.");
+        console.log("No changes to Settings.toml or server restart needed.");
     }
 }

@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 interface KeyInfoProps {
   apiKey: string;
   network: Network;
+  activeEvmContractAddress?: string | null;
 }
 
 function AddressCard({
@@ -83,7 +84,7 @@ function AddressCard({
   );
 }
 
-export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
+export default function KeyInfo({ apiKey, network, activeEvmContractAddress }: KeyInfoProps) {
   const [btcInfo, setBtcInfo] = useState<BtcKeyInfo | null>(null);
   const [evmInfo, setEvmInfo] = useState<EvmKeyInfo | null>(null);
   const [btcBalance, setBtcBalance] = useState<BtcBalance | null>(null);
@@ -112,6 +113,8 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
     }
   }, [btcInfo?.public_key, network]);
 
+  const evmBalanceAddress = activeEvmContractAddress ?? evmInfo?.address ?? null;
+
   const refreshBalances = useCallback(async () => {
     setLoadingBalances(true);
     try {
@@ -123,9 +126,9 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
         );
       }
 
-      if (evmInfo?.address) {
+      if (evmBalanceAddress) {
         promises.push(
-          fetchEvmBalances(evmInfo.address, network).then(setEvmBalances)
+          fetchEvmBalances(evmBalanceAddress, network).then(setEvmBalances)
         );
       }
 
@@ -133,15 +136,15 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
     } finally {
       setLoadingBalances(false);
     }
-  }, [btcAddress, evmInfo?.address, network]);
+  }, [btcAddress, evmBalanceAddress, network]);
 
   // Fetch balances when addresses are available, then every 5 seconds
   useEffect(() => {
-    if (!btcAddress && !evmInfo?.address) return;
+    if (!btcAddress && !evmBalanceAddress) return;
     refreshBalances();
     const interval = setInterval(refreshBalances, 5000);
     return () => clearInterval(interval);
-  }, [btcAddress, evmInfo?.address, refreshBalances]);
+  }, [btcAddress, evmBalanceAddress, refreshBalances]);
 
   if (!apiKey) return null;
 
@@ -163,11 +166,11 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
         />
         <AddressCard
           icon={Cpu}
-          label="Ethereum (Sepolia)"
-          address={evmInfo?.address ?? null}
+          label={activeEvmContractAddress ? "EVMAccount (Sepolia)" : "Ethereum (Sepolia)"}
+          address={evmBalanceAddress}
           color="#627EEA"
-          faucetUrl="https://sepoliafaucet.com"
-          faucetLabel="Sepolia faucet"
+          faucetUrl="https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
+          faucetLabel="Sepolia faucet (Google Cloud)"
         />
       </div>
 

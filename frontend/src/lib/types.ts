@@ -13,8 +13,6 @@ export interface BtcKeyInfo {
 
 export interface EvmKeyInfo {
   address: string;
-  contract_address?: string;
-  timelock_seconds: number;
 }
 
 export interface SignResponse {

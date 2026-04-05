@@ -1,9 +1,10 @@
 "use client";
 
 import { EvmChain, getEvmChains } from "@/lib/evm-chains";
-import { getEvmKeyInfo } from "@/lib/hsm-client";
+import { EvmBalance, fetchEvmBalances } from "@/lib/balance";
 import { prepareEvmRecovery } from "@/lib/recovery-client";
 import { broadcastContractCall, signAdminEip712 } from "@/lib/evm-recovery-signer";
+import { EVMAccountABI } from "@/lib/evm-account-artifact";
 import { Network } from "@/lib/types";
 import {
   CheckCircle2,
@@ -16,8 +17,10 @@ import {
   Shield,
   XCircle,
 } from "lucide-react";
+import { ethers } from "ethers";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
+import { useAccount, useChainId, useWriteContract } from "wagmi";
 
 // ────────────────────────────────────────────────────────────────────────────
 // Types
@@ -38,6 +41,8 @@ interface EvmRecoveryPanelProps {
   apiKey: string;
   network: Network;
   onCompleted?: () => void;
+  /** Pre-fill the contract address field (e.g. from a stale contract in localStorage). */
+  initialContractAddress?: string;
 }
 
 // Fallback timelock used before the API response is available (seconds)
@@ -56,6 +61,26 @@ function ethToWeiString(ethStr: string): string {
   return wei.toString();
 }
 
+/** Mirrors EVMAccount._requestId in Solidity. Returns 0x-prefixed bytes32 hex. */
+function computeRequestId(
+  chainId: number,
+  contractAddress: string,
+  to: string,
+  calldataHexNo0x: string,
+  valueWeiDec: string,
+): string {
+  const calldataBytes =
+    calldataHexNo0x.length > 0
+      ? ethers.getBytes("0x" + calldataHexNo0x)
+      : new Uint8Array(0);
+  const dataHash = ethers.keccak256(calldataBytes);
+  const encoded = ethers.AbiCoder.defaultAbiCoder().encode(
+    ["uint256", "address", "address", "bytes32", "uint256"],
+    [BigInt(chainId), contractAddress, to, dataHash, BigInt(valueWeiDec)],
+  );
+  return ethers.keccak256(encoded);
+}
+
 // ────────────────────────────────────────────────────────────────────────────
 // Component
 // ────────────────────────────────────────────────────────────────────────────
@@ -64,11 +89,16 @@ export default function EvmRecoveryPanel({
   apiKey,
   network,
   onCompleted,
+  initialContractAddress,
 }: EvmRecoveryPanelProps) {
+  const { isConnected } = useAccount();
+  const walletChainId = useChainId();
+  const { writeContractAsync } = useWriteContract();
+
   const evmChains = getEvmChains(network);
 
   // ── Setup form state ──────────────────────────────────────────────────────
-  const [contractAddress, setContractAddress] = useState("");
+  const [contractAddress, setContractAddress] = useState(initialContractAddress ?? "");
   const [toAddress, setToAddress] = useState("");
   const [valueEth, setValueEth] = useState("");
   const [calldataHex, setCalldataHex] = useState("");
@@ -76,11 +106,12 @@ export default function EvmRecoveryPanel({
   const [broadcasterKey, setBroadcasterKey] = useState("");
   const [selectedChain, setSelectedChain] = useState<EvmChain>(evmChains[0]);
   const [showChainDropdown, setShowChainDropdown] = useState(false);
+  const [contractBalances, setContractBalances] = useState<EvmBalance[]>([]);
+  const [loadingContractBalances, setLoadingContractBalances] = useState(false);
 
   // ── Phase / flow state ────────────────────────────────────────────────────
   const [phase, setPhase] = useState<EvmPhase>("setup");
   const [error, setError] = useState<string | null>(null);
-  const [timelockSeconds, setTimelockSeconds] = useState<number>(DEFAULT_TIMELOCK_SECONDS);
 
   // Signing phase
   const [adminKeys, setAdminKeys] = useState<string[]>([]);
@@ -93,32 +124,57 @@ export default function EvmRecoveryPanel({
   const [proposeTxHash, setProposeTxHash] = useState<string | null>(null);
   const [executeTxHash, setExecuteTxHash] = useState<string | null>(null);
   const [executeCalldata, setExecuteCalldata] = useState<string>("");
-  const [proposedAt, setProposedAt] = useState<number | null>(null);
+  const [proposedAtSec, setProposedAtSec] = useState<number | null>(null);
+  const [timelockSeconds, setTimelockSeconds] = useState(DEFAULT_TIMELOCK_SECONDS);
+  // Used to approximate chain time without polling: chainNow ~= floor(Date.now()/1000) + offset.
+  const [chainTimeOffsetSec, setChainTimeOffsetSec] = useState(0);
   const [countdown, setCountdown] = useState(DEFAULT_TIMELOCK_SECONDS);
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  // ── Pre-populate contract address and timelock from HSM key info ──────────
+  // Use the connected wallet as broadcaster when it's on the same chain.
+  const useWalletAsBroadcaster = isConnected && walletChainId === selectedChain.chainId;
+
   useEffect(() => {
-    if (!apiKey) return;
-    getEvmKeyInfo(apiKey).then((res) => {
-      if (res.success && res.data) {
-        if (res.data.contract_address) {
-          setContractAddress(res.data.contract_address);
-        }
-        if (res.data.timelock_seconds) {
-          setTimelockSeconds(res.data.timelock_seconds);
-        }
-      }
-    });
-  }, [apiKey]);
+    if (initialContractAddress && !contractAddress) {
+      setContractAddress(initialContractAddress);
+    }
+  }, [initialContractAddress, contractAddress]);
+
+  useEffect(() => {
+    if (!ethers.isAddress(contractAddress)) {
+      setContractBalances([]);
+      return;
+    }
+    let cancelled = false;
+    setLoadingContractBalances(true);
+    fetchEvmBalances(contractAddress, network)
+      .then((balances) => {
+        if (cancelled) return;
+        setContractBalances(
+          balances.filter((b) => b.chain === selectedChain.id)
+        );
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setContractBalances([]);
+      })
+      .finally(() => {
+        if (cancelled) return;
+        setLoadingContractBalances(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [contractAddress, network, selectedChain.id]);
 
   // ── Countdown timer during waiting phase ──────────────────────────────────
   useEffect(() => {
-    if (phase !== "waiting" || proposedAt === null) return;
+    if (phase !== "waiting" || proposedAtSec === null) return;
 
     countdownRef.current = setInterval(() => {
-      const elapsed = Math.floor((Date.now() - proposedAt) / 1000);
-      const remaining = Math.max(0, timelockSeconds - elapsed);
+      const approxChainNow = Math.floor(Date.now() / 1000) + chainTimeOffsetSec;
+      const readyAt = proposedAtSec + timelockSeconds;
+      const remaining = Math.max(0, readyAt - approxChainNow);
       setCountdown(remaining);
       if (remaining === 0) {
         if (countdownRef.current) clearInterval(countdownRef.current);
@@ -129,7 +185,7 @@ export default function EvmRecoveryPanel({
     return () => {
       if (countdownRef.current) clearInterval(countdownRef.current);
     };
-  }, [phase, proposedAt, timelockSeconds]);
+  }, [phase, proposedAtSec, timelockSeconds, chainTimeOffsetSec]);
 
   // ── Step 1: Validate form and kick off signing ────────────────────────────
   const handleBeginRecovery = async () => {
@@ -168,7 +224,11 @@ export default function EvmRecoveryPanel({
 
       if (!contractAddress) throw new Error("Contract address is required");
       if (!toAddress) throw new Error("Recipient address is required");
-      if (!broadcasterKey) throw new Error("Broadcaster private key is required");
+      if (!useWalletAsBroadcaster && !broadcasterKey) {
+        throw new Error(
+          "Broadcaster private key is required (or connect your wallet on the selected chain)"
+        );
+      }
 
       const valueWei = ethToWeiString(valueEth || "0");
       const calldata = calldataHex.startsWith("0x")
@@ -193,6 +253,10 @@ export default function EvmRecoveryPanel({
       setEip712Hash(res.data.eip712_hash);
       setCollectedSigs([]);
       setCurrentSignerIndex(0);
+      setProposedAtSec(null);
+      setTimelockSeconds(DEFAULT_TIMELOCK_SECONDS);
+      setChainTimeOffsetSec(0);
+      setCountdown(DEFAULT_TIMELOCK_SECONDS);
       setPhase("signing");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Setup failed");
@@ -247,16 +311,76 @@ export default function EvmRecoveryPanel({
       const { propose_calldata, execute_calldata } = res.data;
       setExecuteCalldata(execute_calldata);
 
-      const txHash = await broadcastContractCall(
-        selectedChain.rpcUrl,
+      const requestId = computeRequestId(
+        selectedChain.chainId,
         contractAddress,
-        propose_calldata,
-        broadcasterKey,
+        toAddress,
+        calldata,
+        valueWei,
       );
 
+      let txHash: string;
+      if (useWalletAsBroadcaster) {
+        const calldataBytes =
+          calldata.length > 0
+            ? (`0x${calldata}` as `0x${string}`)
+            : ("0x" as `0x${string}`);
+        const sigs = collectedSigs.map((s) => `0x${s}` as `0x${string}`);
+
+        txHash = await writeContractAsync({
+          address: contractAddress as `0x${string}`,
+          abi: EVMAccountABI,
+          functionName: "proposeAdminExecution",
+          args: [
+            toAddress as `0x${string}`,
+            calldataBytes,
+            BigInt(valueWei),
+            sigs,
+          ],
+          gas: 800_000n,
+        });
+      } else {
+        txHash = await broadcastContractCall(
+          selectedChain.rpcUrl,
+          contractAddress,
+          propose_calldata,
+          broadcasterKey,
+        );
+      }
+
       setProposeTxHash(txHash);
-      setProposedAt(Date.now());
-      setCountdown(timelockSeconds);
+
+      // Make the timelock countdown deterministic by anchoring it to on-chain timestamps.
+      // We wait for the propose transaction to be mined, then read:
+      // - proposedAt(requestId)
+      // - timelockPeriod()
+      // and compute a chain-time offset relative to local time.
+      const provider = new ethers.JsonRpcProvider(selectedChain.rpcUrl);
+      const receipt = await provider.waitForTransaction(txHash, 1);
+      if (!receipt) throw new Error("Proposal transaction not found");
+      if (receipt.status === 0) throw new Error("Proposal transaction reverted");
+
+      const block = await provider.getBlock(receipt.blockNumber);
+      if (!block) throw new Error("Failed to fetch proposal block");
+      const localNowSec = Math.floor(Date.now() / 1000);
+      setChainTimeOffsetSec(block.timestamp - localNowSec);
+
+      const contract = new ethers.Contract(contractAddress, EVMAccountABI, provider);
+      const onchainProposedAt = await contract.proposedAt(requestId);
+      const onchainTimelock = await contract.timelockPeriod();
+
+      const proposedAtNum = Number(onchainProposedAt);
+      const timelockNum = Number(onchainTimelock);
+      if (!Number.isFinite(proposedAtNum) || proposedAtNum <= 0) {
+        throw new Error("Contract did not record the proposal (bad requestId or wrong contract)");
+      }
+      if (!Number.isFinite(timelockNum) || timelockNum <= 0) {
+        throw new Error("Invalid timelockPeriod() returned by contract");
+      }
+
+      setProposedAtSec(proposedAtNum);
+      setTimelockSeconds(timelockNum);
+      setCountdown(Math.max(0, proposedAtNum + timelockNum - (block.timestamp)));
       setPhase("waiting");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Proposal broadcast failed");
@@ -268,12 +392,32 @@ export default function EvmRecoveryPanel({
   const handleExecute = async () => {
     setPhase("executing");
     try {
-      const txHash = await broadcastContractCall(
-        selectedChain.rpcUrl,
-        contractAddress,
-        executeCalldata,
-        broadcasterKey,
-      );
+      const valueWei = ethToWeiString(valueEth || "0");
+      const calldata = calldataHex.startsWith("0x")
+        ? calldataHex.slice(2)
+        : calldataHex;
+
+      let txHash: string;
+      if (useWalletAsBroadcaster) {
+        const calldataBytes =
+          calldata.length > 0
+            ? (`0x${calldata}` as `0x${string}`)
+            : ("0x" as `0x${string}`);
+        txHash = await writeContractAsync({
+          address: contractAddress as `0x${string}`,
+          abi: EVMAccountABI,
+          functionName: "executeAdminProposal",
+          args: [toAddress as `0x${string}`, calldataBytes, BigInt(valueWei)],
+          gas: 800_000n,
+        });
+      } else {
+        txHash = await broadcastContractCall(
+          selectedChain.rpcUrl,
+          contractAddress,
+          executeCalldata,
+          broadcasterKey,
+        );
+      }
       setExecuteTxHash(txHash);
       setPhase("success");
     } catch (err) {
@@ -299,7 +443,10 @@ export default function EvmRecoveryPanel({
     setProposeTxHash(null);
     setExecuteTxHash(null);
     setExecuteCalldata("");
-    setProposedAt(null);
+    setProposedAtSec(null);
+    setTimelockSeconds(DEFAULT_TIMELOCK_SECONDS);
+    setChainTimeOffsetSec(0);
+    setCountdown(DEFAULT_TIMELOCK_SECONDS);
   };
 
   // ────────────────────────────────────────────────────────────────────────
@@ -381,6 +528,30 @@ export default function EvmRecoveryPanel({
             />
           </div>
 
+          {ethers.isAddress(contractAddress) && (
+            <div className="rounded-lg border border-border bg-bg-subtle p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-fg-muted">
+                  Contract balances ({selectedChain.name})
+                </span>
+                {loadingContractBalances && (
+                  <Loader2 className="w-3 h-3 animate-spin text-fg-muted" />
+                )}
+              </div>
+              <div className="space-y-1">
+                {contractBalances.map((b) => (
+                  <div key={`${b.chain}-${b.symbol}`} className="flex items-center justify-between text-xs">
+                    <span className="text-fg-muted">{b.symbol}</span>
+                    <span className="font-mono text-fg">{b.balance}</span>
+                  </div>
+                ))}
+                {!loadingContractBalances && contractBalances.length === 0 && (
+                  <div className="text-xs text-fg-muted">No balances found for this chain.</div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Recipient */}
           <div>
             <label className="text-xs text-fg-muted mb-1.5 block">
@@ -451,13 +622,20 @@ export default function EvmRecoveryPanel({
               Broadcaster private key{" "}
               <span className="text-fg-muted/60">(pays gas)</span>
             </label>
-            <input
-              type="password"
-              value={broadcasterKey}
-              onChange={(e) => setBroadcasterKey(e.target.value)}
-              placeholder="hex private key (with or without 0x)"
-              className="w-full bg-bg-subtle border border-border rounded-lg text-sm font-mono text-fg py-2.5 px-3 placeholder:text-fg-muted/40"
-            />
+            {useWalletAsBroadcaster ? (
+              <div className="w-full bg-bg-subtle border border-border rounded-lg text-xs text-fg-muted py-2.5 px-3">
+                Wallet connected on this chain. Broadcasting will use your wallet
+                (no broadcaster key needed).
+              </div>
+            ) : (
+              <input
+                type="password"
+                value={broadcasterKey}
+                onChange={(e) => setBroadcasterKey(e.target.value)}
+                placeholder="hex private key (with or without 0x)"
+                className="w-full bg-bg-subtle border border-border rounded-lg text-sm font-mono text-fg py-2.5 px-3 placeholder:text-fg-muted/40"
+              />
+            )}
           </div>
 
           {/* Error */}
@@ -478,7 +656,7 @@ export default function EvmRecoveryPanel({
               !contractAddress ||
               !toAddress ||
               !adminKeysJson ||
-              !broadcasterKey
+              (!useWalletAsBroadcaster && !broadcasterKey)
             }
             className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-warning text-white text-sm font-medium hover:bg-warning/90 transition-colors disabled:opacity-50 cursor-pointer"
           >

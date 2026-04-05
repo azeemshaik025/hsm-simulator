@@ -2,8 +2,9 @@
 
 import { detectChain } from "@/lib/chain-utils";
 import { EvmChain, EvmToken, getEvmChains } from "@/lib/evm-chains";
-import { getEvmKeyInfo, signBtc, signEvm } from "@/lib/hsm-client";
-import { Chain, EvmKeyInfo, Network } from "@/lib/types";
+import { signBtc, signEvm } from "@/lib/hsm-client";
+import { EVMAccountABI } from "@/lib/evm-account-artifact";
+import { Chain, Network } from "@/lib/types";
 import {
   ArrowUpRight,
   Bitcoin,
@@ -14,14 +15,18 @@ import {
   Cpu,
   ExternalLink,
   Loader2,
+  Wallet,
   XCircle,
 } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { useAccount, useChainId, useWriteContract } from "wagmi";
 
 interface SendTransactionProps {
   apiKey: string;
   network: Network;
+  /** Active EVMAccount contract address from ContractManager (auto-detected). */
+  activeContractAddress?: string | null;
 }
 
 type TxState = "idle" | "building" | "signing" | "broadcasting" | "success" | "error";
@@ -38,10 +43,11 @@ function encodeErc20Transfer(to: string, amount: bigint): string {
 function parseTokenAmount(amount: string, decimals: number): bigint {
   const [whole = "0", frac = ""] = amount.split(".");
   const fracPadded = frac.padEnd(decimals, "0").slice(0, decimals);
-  return BigInt(whole) * BigInt(10 ** decimals) + BigInt(fracPadded);
+  const base = 10n ** BigInt(decimals);
+  return BigInt(whole) * base + BigInt(fracPadded || "0");
 }
 
-export default function SendTransaction({ apiKey, network }: SendTransactionProps) {
+export default function SendTransaction({ apiKey, network, activeContractAddress }: SendTransactionProps) {
   const [address, setAddress] = useState("");
   const [amount, setAmount] = useState("");
   const [chain, setChain] = useState<Chain>(null);
@@ -54,17 +60,22 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
   const [txId, setTxId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedSig, setCopiedSig] = useState(false);
-  const [evmInfo, setEvmInfo] = useState<EvmKeyInfo | null>(null);
+  const [contractAddress, setContractAddress] = useState("");
   const [broadcasterKey, setBroadcasterKey] = useState("");
 
+  const { isConnected } = useAccount();
+  const walletChainId = useChainId();
+  const { writeContractAsync } = useWriteContract();
   const evmChains = getEvmChains(network);
 
-  useEffect(() => {
-    if (!apiKey) { setEvmInfo(null); return; }
-    getEvmKeyInfo(apiKey).then((res) => {
-      if (res.success && res.data) setEvmInfo(res.data);
-    });
-  }, [apiKey]);
+  // Effective contract address: auto-detected takes priority, manual input is fallback
+  const effectiveContractAddress = activeContractAddress || contractAddress;
+  // Use connected wallet as broadcaster when wallet is connected and contract is active
+  const useWalletAsBroadcaster =
+    isConnected &&
+    !!effectiveContractAddress &&
+    !!selectedEvmChain &&
+    walletChainId === selectedEvmChain.chainId;
 
   const handleAddressChange = (value: string) => {
     setAddress(value);
@@ -121,7 +132,7 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
 
   const handleEvmSend = async () => {
     if (!selectedEvmChain || !selectedToken) return;
-    if (evmInfo?.contract_address) {
+    if (effectiveContractAddress) {
       return handleEvmContractSend();
     }
 
@@ -186,13 +197,14 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
   };
 
   const handleEvmContractSend = async () => {
-    if (!selectedEvmChain || !selectedToken || !evmInfo?.contract_address) return;
-    if (!broadcasterKey) throw new Error("Broadcaster private key is required for contract wallet");
+    if (!selectedEvmChain || !selectedToken || !effectiveContractAddress) return;
+    if (!useWalletAsBroadcaster && !broadcasterKey) {
+      throw new Error("Broadcaster private key is required (or connect your wallet)");
+    }
 
     setTxState("building");
     const { computeEvmEip712Hash, broadcastExecuteWithHsm } = await import("@/lib/evm-contract-client");
-
-    const contractAddress = evmInfo.contract_address;
+    const { ethers } = await import("ethers");
     const chainId = selectedEvmChain.chainId;
     const isNative = !selectedToken.contractAddress;
     const parsedAmount = parseTokenAmount(amount, selectedToken.decimals);
@@ -211,22 +223,55 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
       valueWei = 0n;
     }
 
-    const digestHex = await computeEvmEip712Hash(chainId, contractAddress, to, calldataHex, valueWei);
+    // Preflight: for native ETH sends, the contract itself must have enough ETH balance
+    // (the broadcaster pays gas; the contract pays `value`).
+    if (isNative && valueWei > 0n) {
+      const provider = new ethers.JsonRpcProvider(selectedEvmChain.rpcUrl);
+      const bal = await provider.getBalance(effectiveContractAddress);
+      if (bal < valueWei) {
+        throw new Error(
+          `EVMAccount contract has insufficient ETH balance. Fund ${effectiveContractAddress} with testnet ETH first. ` +
+          `Balance=${ethers.formatEther(bal)} ETH, required=${ethers.formatEther(valueWei)} ETH.`
+        );
+      }
+    }
+
+    const digestHex = await computeEvmEip712Hash(chainId, effectiveContractAddress, to, calldataHex, valueWei);
 
     setTxState("signing");
     const signRes = await signEvm(apiKey, digestHex);
     if (!signRes.success || !signRes.data) throw new Error(signRes.error || "Signing failed");
 
     setTxState("broadcasting");
-    const txHash = await broadcastExecuteWithHsm(
-      selectedEvmChain.rpcUrl,
-      contractAddress,
-      to,
-      calldataHex,
-      valueWei,
-      signRes.data.signature,
-      broadcasterKey
-    );
+    let txHash: string;
+
+    if (useWalletAsBroadcaster) {
+      // Use the connected wallet to broadcast via wagmi writeContractAsync
+      const sig = signRes.data.signature.startsWith("0x")
+        ? signRes.data.signature as `0x${string}`
+        : `0x${signRes.data.signature}` as `0x${string}`;
+      const calldataBytes = calldataHex.length > 0
+        ? (`0x${calldataHex}` as `0x${string}`)
+        : "0x" as `0x${string}`;
+      txHash = await writeContractAsync({
+        address: effectiveContractAddress as `0x${string}`,
+        abi: EVMAccountABI,
+        functionName: "executeWithHSM",
+        args: [to as `0x${string}`, calldataBytes, valueWei, sig],
+        // Avoid viem's fallback gasLimit (often 21,000,000) which can exceed L2 per-tx caps.
+        gas: 500_000n,
+      });
+    } else {
+      txHash = await broadcastExecuteWithHsm(
+        selectedEvmChain.rpcUrl,
+        effectiveContractAddress,
+        to,
+        calldataHex,
+        valueWei,
+        signRes.data.signature,
+        broadcasterKey
+      );
+    }
 
     setSignature(signRes.data.signature);
     setTxId(txHash);
@@ -313,10 +358,10 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
               <span className="text-xs text-btc">Bitcoin</span>
             </div>
           )}
-          {chain === "evm" && evmInfo?.contract_address && (
+          {chain === "evm" && effectiveContractAddress && (
             <div className="flex items-center gap-1.5 mt-2">
               <Cpu className="w-3 h-3 text-purple-400" />
-              <span className="text-xs text-purple-400 font-mono truncate">via {evmInfo.contract_address}</span>
+              <span className="text-xs text-purple-400 font-mono truncate">via {effectiveContractAddress}</span>
             </div>
           )}
           {address && !chain && (
@@ -396,21 +441,47 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
           </div>
         )}
 
-        {/* Broadcaster Key — only shown for EVM contract wallet */}
-        {chain === "evm" && evmInfo?.contract_address && (
+        {/* EVMAccount contract address — only shown when not auto-detected */}
+        {chain === "evm" && !activeContractAddress && (
           <div>
-            <label className="text-xs text-fg-muted mb-1.5 block">Broadcaster private key</label>
+            <label className="text-xs text-fg-muted mb-1.5 block">
+              EVMAccount contract address{" "}
+              <span className="text-fg-muted/60">(optional — leave empty to send directly from HSM key)</span>
+            </label>
             <input
-              type="password"
-              value={broadcasterKey}
-              onChange={(e) => setBroadcasterKey(e.target.value)}
-              placeholder="0x... (pays gas for the contract call)"
+              type="text"
+              value={contractAddress}
+              onChange={(e) => { setContractAddress(e.target.value); reset(); }}
+              placeholder="0x... (paste your deployed EVMAccount address)"
               className="w-full bg-bg-subtle border border-border rounded-lg text-sm font-mono text-fg py-2.5 px-3 placeholder:text-fg-muted/40"
             />
-            <p className="text-[10px] text-fg-muted mt-1">
-              This key pays gas. It never leaves your browser.
-            </p>
           </div>
+        )}
+
+        {/* Broadcaster — wallet (auto) or private key (fallback) */}
+        {chain === "evm" && effectiveContractAddress && (
+          useWalletAsBroadcaster ? (
+            <div className="flex items-center gap-2 bg-bg-subtle rounded-lg px-3 py-2.5 border border-border">
+              <Wallet className="w-3.5 h-3.5 text-success shrink-0" />
+              <span className="text-xs text-fg-muted">
+                Broadcasting via connected wallet
+              </span>
+            </div>
+          ) : (
+            <div>
+              <label className="text-xs text-fg-muted mb-1.5 block">Broadcaster private key</label>
+              <input
+                type="password"
+                value={broadcasterKey}
+                onChange={(e) => setBroadcasterKey(e.target.value)}
+                placeholder="0x... (pays gas for the contract call)"
+                className="w-full bg-bg-subtle border border-border rounded-lg text-sm font-mono text-fg py-2.5 px-3 placeholder:text-fg-muted/40"
+              />
+              <p className="text-[10px] text-fg-muted mt-1">
+                Connect your wallet (top-right) to broadcast automatically, or paste a private key here.
+              </p>
+            </div>
+          )
         )}
 
         {/* Amount */}
@@ -436,7 +507,7 @@ export default function SendTransaction({ apiKey, network }: SendTransactionProp
         {chain && amount && (
           <button
             onClick={handleSend}
-            disabled={isProcessing || (chain === "evm" && !!evmInfo?.contract_address && !broadcasterKey)}
+            disabled={isProcessing || (chain === "evm" && !!effectiveContractAddress && !useWalletAsBroadcaster && !broadcasterKey)}
             className="w-full flex items-center justify-center gap-2 py-2.5 rounded-lg bg-accent text-white text-sm font-medium hover:bg-accent-hover transition-colors disabled:opacity-50 cursor-pointer"
           >
             {isProcessing ? (

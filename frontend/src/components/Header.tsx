@@ -1,14 +1,13 @@
 "use client";
 
 import { checkHealth } from "@/lib/hsm-client";
+import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Shield } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-interface HeaderProps {}
-
-export default function Header({}: HeaderProps) {
+export default function Header() {
   const [online, setOnline] = useState<boolean | null>(null);
   const pathname = usePathname();
 
@@ -60,6 +59,12 @@ export default function Header({}: HeaderProps) {
           <span className="text-xs px-2.5 py-1 rounded-md border border-border text-fg-muted">
             Testnet
           </span>
+
+          <ConnectButton
+            accountStatus="avatar"
+            chainStatus="icon"
+            showBalance={false}
+          />
         </div>
       </div>
     </header>

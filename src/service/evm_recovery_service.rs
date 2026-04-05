@@ -46,14 +46,11 @@ pub fn prepare_evm_recovery(
 
     let eip712_hash = compute_eip712_hash(req.chain_id, contract_address, to, &calldata, value)?;
 
-    let sig_bytes: Result<Vec<Vec<u8>>, _> = req
+    let sig_bytes: Vec<Vec<u8>> = req
         .admin_signatures
         .iter()
-        .map(|s| {
-            hex::decode(s).map_err(|e| HsmError::Config(format!("Invalid signature hex: {}", e)))
-        })
-        .collect();
-    let sig_bytes = sig_bytes?;
+        .map(|s| decode_and_normalize_eth_sig(s))
+        .collect::<Result<Vec<_>, _>>()?;
 
     let propose_calldata = if sig_bytes.is_empty() {
         vec![]
@@ -69,6 +66,36 @@ pub fn prepare_evm_recovery(
         propose_calldata: hex::encode(&propose_calldata),
         execute_calldata: hex::encode(&execute_calldata),
     })
+}
+
+/// Decode an Ethereum `r||s||v` signature.
+///
+/// Accepts hex with or without `0x`, enforces 65 bytes, and normalizes `v` to 27/28.
+fn decode_and_normalize_eth_sig(sig_hex: &str) -> Result<Vec<u8>, HsmError> {
+    let s = sig_hex.strip_prefix("0x").unwrap_or(sig_hex);
+    let mut bytes =
+        hex::decode(s).map_err(|e| HsmError::Config(format!("Invalid signature hex: {}", e)))?;
+
+    if bytes.len() != 65 {
+        return Err(HsmError::Config(format!(
+            "Invalid signature length: expected 65 bytes, got {}",
+            bytes.len()
+        )));
+    }
+
+    // Normalize v: accept {0,1} (yParity) and convert to {27,28}.
+    match bytes[64] {
+        0 | 1 => bytes[64] += 27,
+        27 | 28 => {}
+        v => {
+            return Err(HsmError::Config(format!(
+                "Invalid signature v: expected 0/1/27/28, got {}",
+                v
+            )))
+        }
+    }
+
+    Ok(bytes)
 }
 
 fn encode_execute_admin_proposal(
@@ -117,7 +144,10 @@ mod tests {
 
     #[test]
     fn test_prepare_with_signatures() {
-        let req = test_req(vec!["aa".repeat(65), "bb".repeat(65)]);
+        // 65 bytes each: 64 bytes of filler + v=27 (0x1b)
+        let sig1 = format!("{}1b", "aa".repeat(64));
+        let sig2 = format!("{}1c", "bb".repeat(64));
+        let req = test_req(vec![sig1, sig2]);
         let result = prepare_evm_recovery(&req);
         assert!(result.is_ok());
         let r = result.unwrap();
@@ -130,5 +160,21 @@ mod tests {
         let mut req = test_req(vec![]);
         req.contract_address = "not-an-address".to_string();
         assert!(prepare_evm_recovery(&req).is_err());
+    }
+
+    #[test]
+    fn test_invalid_signature_len() {
+        let req = test_req(vec!["aa".repeat(10)]);
+        assert!(prepare_evm_recovery(&req).is_err());
+    }
+
+    #[test]
+    fn test_signature_v_normalized() {
+        // v=0 should be normalized to 27 and accepted.
+        let sig = format!("{}00", "aa".repeat(64));
+        let req = test_req(vec![sig]);
+        let r = prepare_evm_recovery(&req).unwrap();
+        assert_eq!(r.eip712_hash.len(), 64);
+        assert!(!r.propose_calldata.is_empty());
     }
 }

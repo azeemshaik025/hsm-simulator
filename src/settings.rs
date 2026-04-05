@@ -26,14 +26,7 @@ pub enum ChainConfig {
         required_keys: usize,
     },
     #[serde(rename = "evm")]
-    Evm {
-        /// Deployed EVMAccount contract address (optional; required for contract wallet mode)
-        #[serde(default)]
-        contract_address: Option<String>,
-        /// Timelock period in seconds for admin recovery proposals (default 120)
-        #[serde(default)]
-        timelock_seconds: Option<u64>,
-    },
+    Evm,
 }
 
 impl Settings {

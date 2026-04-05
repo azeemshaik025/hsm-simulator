@@ -19,7 +19,3 @@ required_keys = 2
 
 [[chains]]
 chain_type = "evm"
-# Optional: deployed EVMAccount contract address
-# contract_address = "0x..."
-# Timelock period in seconds for admin recovery proposals (default 120)
-# timelock_seconds = 120

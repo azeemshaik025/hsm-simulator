@@ -20,8 +20,6 @@ pub struct BtcKeyInfoResponse {
 #[derive(Debug, Serialize)]
 pub struct EvmKeyInfoResponse {
     pub address: String,
-    pub contract_address: Option<String>,
-    pub timelock_seconds: u64,
 }
 
 #[derive(Debug, Serialize)]

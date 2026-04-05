@@ -17,6 +17,9 @@ Settings.toml
 .claude/
 CLAUDE.md
 
+# Codex
+AGENTS.md
+
 # OS files
 .DS_Store
 
@@ -24,3 +27,8 @@ CLAUDE.md
 docs/
 
 sessions.json
+
+# Local planning notes (Codex / assistant)
+task_plan.md
+findings.md
+progress.md

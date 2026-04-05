@@ -28,6 +28,8 @@ interface RecoveryPanelProps {
   apiKey: string;
   network: Network;
   onRecovered: () => void;
+  /** Pre-fill EVMAccount contract address in the EVM recovery panel. */
+  initialEvmContractAddress?: string;
 }
 
 export default function RecoveryPanel({
@@ -35,6 +37,7 @@ export default function RecoveryPanel({
   apiKey,
   network,
   onRecovered,
+  initialEvmContractAddress,
 }: RecoveryPanelProps) {
   const isEvmOnlySession = session.evm_only === true;
   const [phase, setPhase] = useState<RecoveryPhase>("keys");
@@ -51,6 +54,43 @@ export default function RecoveryPanel({
   const [error, setError] = useState<string | null>(null);
   const [skipping, setSkipping] = useState(false);
   const [showEvmRecovery, setShowEvmRecovery] = useState(false);
+  const [resolvedInitialEvmContractAddress, setResolvedInitialEvmContractAddress] =
+    useState<string>(initialEvmContractAddress ?? "");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    try {
+      const raw = localStorage.getItem("hsm_evm_contracts");
+      if (!raw) {
+        if (initialEvmContractAddress) {
+          setResolvedInitialEvmContractAddress(initialEvmContractAddress);
+        }
+        return;
+      }
+
+      const contracts = JSON.parse(raw) as Array<{
+        contractAddress?: string;
+        deployedAt?: number;
+      }>;
+
+      const latest = contracts
+        .filter((c) => typeof c.contractAddress === "string" && c.contractAddress.length > 0)
+        .sort((a, b) => (b.deployedAt ?? 0) - (a.deployedAt ?? 0));
+
+      if (latest[0]?.contractAddress) {
+        setResolvedInitialEvmContractAddress(latest[0].contractAddress);
+        return;
+      }
+      if (initialEvmContractAddress) {
+        setResolvedInitialEvmContractAddress(initialEvmContractAddress);
+      }
+    } catch {
+      if (initialEvmContractAddress) {
+        setResolvedInitialEvmContractAddress(initialEvmContractAddress);
+      }
+    }
+  }, [initialEvmContractAddress]);
 
   useEffect(() => {
     if (isEvmOnlySession) {
@@ -434,6 +474,7 @@ export default function RecoveryPanel({
               apiKey={apiKey}
               network={network}
               onCompleted={onRecovered}
+              initialContractAddress={resolvedInitialEvmContractAddress}
             />
           </div>
         )}
