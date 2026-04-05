@@ -1,6 +1,6 @@
 [package]
 name = "hsm_simulator"
-version = "0.1.0"
+version = "0.1.2"
 edition = "2021"
 
 [dependencies]
@@ -23,5 +23,6 @@ thiserror = "2.0.12"
 hex = "0.4.3"
 config = "0.14"
 chrono = { version = "0.4", features = ["serde"] }
+reqwest = { version = "0.12", features = ["json"] }
 [dev-dependencies]
 tempfile = "3"

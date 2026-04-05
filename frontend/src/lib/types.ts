@@ -16,6 +16,7 @@ export interface EvmKeyInfo {
 }
 
 export interface SignResponse {
+  /** For BTC: hex-encoded raw signed tx. For EVM: hex signature bytes. */
   signature: string;
 }
 
@@ -33,6 +34,9 @@ export interface Session {
   control_block: string;
   script_hex: string;
   created_at: string;
+  /** Set when the session was created without a Bitcoin chain (EVM-only config). */
+  evm_only?: boolean;
+  evm_address?: string | null;
 }
 
 export interface PrepareResult {

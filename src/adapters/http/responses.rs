@@ -24,5 +24,7 @@ pub struct EvmKeyInfoResponse {
 
 #[derive(Debug, Serialize)]
 pub struct SignResponse {
+    /// JSON field name is `signature` for compatibility. For Bitcoin this value is the hex-encoded
+    /// **raw signed transaction**; for EVM it is the hex-encoded signature bytes.
     pub signature: String,
 }

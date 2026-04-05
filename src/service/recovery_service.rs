@@ -260,6 +260,45 @@ fn compute_script_path_sighashes(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::chains::bitcoin::account::{AdminConfig, BtcAccount};
+    use crate::sessions::{Session, SessionStatus};
+    use bitcoin::key::Keypair;
+    use bitcoin::secp256k1::Secp256k1;
+    use bitcoin::{Address, CompressedPublicKey, Network, PublicKey};
+    use secp256k1::rand::rngs::OsRng;
+
+    fn mk_session_from_account(account: &BtcAccount) -> Session {
+        let info = account.key_info();
+        Session {
+            id: 1,
+            status: SessionStatus::Recoverable,
+            public_key: info.public_key,
+            internal_key: info.internal_key,
+            control_block: info.control_block,
+            script_hex: info.script_hex,
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+            evm_only: false,
+            evm_address: None,
+        }
+    }
+
+    fn admin_config_2_of_2() -> AdminConfig {
+        let secp = Secp256k1::new();
+        let key1 = Keypair::new(&secp, &mut OsRng).x_only_public_key().0;
+        let key2 = Keypair::new(&secp, &mut OsRng).x_only_public_key().0;
+        AdminConfig {
+            admin_public_keys: vec![key1, key2],
+            required_keys: 2,
+        }
+    }
+
+    fn random_testnet_p2wpkh() -> Address {
+        let secp = Secp256k1::new();
+        let keypair = Keypair::new(&secp, &mut OsRng);
+        let pubkey = PublicKey::new(keypair.public_key());
+        let compressed = CompressedPublicKey::try_from(pubkey).unwrap();
+        Address::p2wpkh(&compressed, Network::Testnet)
+    }
 
     #[test]
     fn test_parse_network() {
@@ -302,6 +341,86 @@ mod tests {
     }
 
     #[test]
+    fn test_prepare_recovery_happy_path() {
+        let secp = Secp256k1::new();
+        let hsm_keypair = Keypair::new(&secp, &mut OsRng);
+        let admin = admin_config_2_of_2();
+        let session_admin_keys: Vec<String> = admin
+            .admin_public_keys
+            .iter()
+            .map(|k| k.to_string())
+            .collect();
+
+        let account = BtcAccount::new(hsm_keypair, admin).unwrap();
+        let session = mk_session_from_account(&account);
+
+        let dest = random_testnet_p2wpkh();
+
+        let utxos = vec![UtxoInput {
+            txid: "00".repeat(32),
+            vout: 0,
+            value: 10_000,
+        }];
+
+        let res = prepare_recovery(
+            &session,
+            &dest.to_string(),
+            &utxos,
+            "testnet",
+            &session_admin_keys,
+            2,
+        )
+        .unwrap();
+
+        assert!(!res.unsigned_tx_hex.is_empty());
+        assert_eq!(res.sighashes.len(), 1);
+        assert!(!res.script_hex.is_empty());
+        assert!(!res.control_block_hex.is_empty());
+    }
+
+    #[test]
+    fn test_prepare_recovery_rejects_mismatched_admin_keys() {
+        let secp = Secp256k1::new();
+        let hsm_keypair = Keypair::new(&secp, &mut OsRng);
+        let admin = admin_config_2_of_2();
+        let account = BtcAccount::new(hsm_keypair, admin).unwrap();
+        let session = mk_session_from_account(&account);
+
+        // Different admin keys than the session was created with.
+        let wrong_admin = admin_config_2_of_2();
+        let wrong_admin_keys: Vec<String> = wrong_admin
+            .admin_public_keys
+            .iter()
+            .map(|k| k.to_string())
+            .collect();
+
+        let dest = random_testnet_p2wpkh();
+        let utxos = vec![UtxoInput {
+            txid: "11".repeat(32),
+            vout: 1,
+            value: 10_000,
+        }];
+
+        let err = prepare_recovery(
+            &session,
+            &dest.to_string(),
+            &utxos,
+            "testnet",
+            &wrong_admin_keys,
+            2,
+        )
+        .unwrap_err();
+
+        // Config mismatch is the safety check we rely on.
+        let msg = err.to_string();
+        assert!(
+            msg.contains("Reconstructed scriptPubKey does not match"),
+            "unexpected error: {}",
+            msg
+        );
+    }
+
+    #[test]
     fn test_validate_inputs_not_recoverable() {
         let session = Session {
             id: 1,
@@ -311,6 +430,8 @@ mod tests {
             control_block: String::new(),
             script_hex: String::new(),
             created_at: String::new(),
+            evm_only: false,
+            evm_address: None,
         };
         let utxos = vec![UtxoInput {
             txid: "aa".repeat(32),
@@ -330,6 +451,8 @@ mod tests {
             control_block: String::new(),
             script_hex: String::new(),
             created_at: String::new(),
+            evm_only: false,
+            evm_address: None,
         };
         assert!(validate_inputs(&session, &[]).is_err());
     }
@@ -344,6 +467,8 @@ mod tests {
             control_block: String::new(),
             script_hex: String::new(),
             created_at: String::new(),
+            evm_only: false,
+            evm_address: None,
         };
         let utxos = vec![UtxoInput {
             txid: "aa".repeat(32),

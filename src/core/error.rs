@@ -23,6 +23,12 @@ pub enum HsmError {
 
     #[error("Internal error: {0}")]
     Internal(String),
+
+    #[error("Recovery error: {0}")]
+    Recovery(String),
+
+    #[error("RPC error: {0}")]
+    Rpc(String),
 }
 
 #[derive(Debug, Error)]

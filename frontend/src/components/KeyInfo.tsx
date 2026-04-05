@@ -4,13 +4,14 @@ import { BtcBalance, EvmBalance, fetchBtcBalance, fetchEvmBalances } from "@/lib
 import { deriveBtcAddress } from "@/lib/chain-utils";
 import { getBtcKeyInfo, getEvmKeyInfo } from "@/lib/hsm-client";
 import { BtcKeyInfo, EvmKeyInfo, Network } from "@/lib/types";
-import { Bitcoin, Check, Copy, Cpu, RefreshCw } from "lucide-react";
+import { Bitcoin, Check, Copy, Cpu, ExternalLink, RefreshCw } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 interface KeyInfoProps {
   apiKey: string;
   network: Network;
+  activeEvmContractAddress?: string | null;
 }
 
 function AddressCard({
@@ -18,11 +19,15 @@ function AddressCard({
   label,
   address,
   color,
+  faucetUrl,
+  faucetLabel,
 }: {
   icon: React.ElementType;
   label: string;
   address: string | null;
   color: string;
+  faucetUrl?: string;
+  faucetLabel?: string;
 }) {
   const [copied, setCopied] = useState(false);
 
@@ -63,11 +68,23 @@ function AddressCard({
       ) : (
         <span className="text-xs text-fg-muted">Not configured</span>
       )}
+
+      {faucetUrl && (
+        <a
+          href={faucetUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-3 flex items-center gap-1 text-xs text-fg-muted hover:text-fg transition-colors w-fit"
+        >
+          <ExternalLink className="w-3 h-3" />
+          {faucetLabel ?? "Get testnet funds"}
+        </a>
+      )}
     </div>
   );
 }
 
-export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
+export default function KeyInfo({ apiKey, network, activeEvmContractAddress }: KeyInfoProps) {
   const [btcInfo, setBtcInfo] = useState<BtcKeyInfo | null>(null);
   const [evmInfo, setEvmInfo] = useState<EvmKeyInfo | null>(null);
   const [btcBalance, setBtcBalance] = useState<BtcBalance | null>(null);
@@ -96,6 +113,8 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
     }
   }, [btcInfo?.public_key, network]);
 
+  const evmBalanceAddress = activeEvmContractAddress ?? evmInfo?.address ?? null;
+
   const refreshBalances = useCallback(async () => {
     setLoadingBalances(true);
     try {
@@ -107,9 +126,9 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
         );
       }
 
-      if (evmInfo?.address) {
+      if (evmBalanceAddress) {
         promises.push(
-          fetchEvmBalances(evmInfo.address, network).then(setEvmBalances)
+          fetchEvmBalances(evmBalanceAddress, network).then(setEvmBalances)
         );
       }
 
@@ -117,15 +136,15 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
     } finally {
       setLoadingBalances(false);
     }
-  }, [btcAddress, evmInfo?.address, network]);
+  }, [btcAddress, evmBalanceAddress, network]);
 
   // Fetch balances when addresses are available, then every 5 seconds
   useEffect(() => {
-    if (!btcAddress && !evmInfo?.address) return;
+    if (!btcAddress && !evmBalanceAddress) return;
     refreshBalances();
     const interval = setInterval(refreshBalances, 5000);
     return () => clearInterval(interval);
-  }, [btcAddress, evmInfo?.address, refreshBalances]);
+  }, [btcAddress, evmBalanceAddress, refreshBalances]);
 
   if (!apiKey) return null;
 
@@ -139,15 +158,19 @@ export default function KeyInfo({ apiKey, network }: KeyInfoProps) {
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <AddressCard
           icon={Bitcoin}
-          label="Bitcoin"
+          label="Bitcoin (Testnet4)"
           address={btcAddress}
           color="#F7931A"
+          faucetUrl="https://mempool.space/testnet4/faucet"
+          faucetLabel="Bitcoin Testnet4 faucet"
         />
         <AddressCard
           icon={Cpu}
-          label="Ethereum"
-          address={evmInfo?.address ?? null}
+          label={activeEvmContractAddress ? "EVMAccount (Sepolia)" : "Ethereum (Sepolia)"}
+          address={evmBalanceAddress}
           color="#627EEA"
+          faucetUrl="https://cloud.google.com/application/web3/faucet/ethereum/sepolia"
+          faucetLabel="Sepolia faucet (Google Cloud)"
         />
       </div>
 

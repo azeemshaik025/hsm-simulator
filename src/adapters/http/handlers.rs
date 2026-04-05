@@ -18,14 +18,27 @@ pub async fn sign_btc_request(
     State(state): State<HsmState>,
     Json(payload): Json<BtcSignRequest>,
 ) -> Response {
-    if let Ok(Some(_)) = state.store.get_recoverable_session() {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(error_response(
-                "HSM paused — recover the previous session before signing new transactions.",
-            )),
-        )
-            .into_response();
+    match state.store.get_recoverable_session() {
+        Ok(Some(_)) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(error_response(
+                    "HSM paused — recover the previous session before signing new transactions.",
+                )),
+            )
+                .into_response();
+        }
+        Ok(None) => {}
+        Err(e) => {
+            tracing::error!("Failed to read recovery state before BTC signing: {}", e);
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(error_response(
+                    "Signing temporarily unavailable. Please retry shortly.",
+                )),
+            )
+                .into_response();
+        }
     }
 
     let psbt = match hex::decode(&payload.psbt) {
@@ -68,14 +81,27 @@ pub async fn sign_evm_request(
     State(state): State<HsmState>,
     Json(payload): Json<EvmSignRequest>,
 ) -> Response {
-    if let Ok(Some(_)) = state.store.get_recoverable_session() {
-        return (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(error_response(
-                "HSM paused — recover the previous session before signing new transactions.",
-            )),
-        )
-            .into_response();
+    match state.store.get_recoverable_session() {
+        Ok(Some(_)) => {
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(error_response(
+                    "HSM paused — recover the previous session before signing new transactions.",
+                )),
+            )
+                .into_response();
+        }
+        Ok(None) => {}
+        Err(e) => {
+            tracing::error!("Failed to read recovery state before EVM signing: {}", e);
+            return (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(error_response(
+                    "Signing temporarily unavailable. Please retry shortly.",
+                )),
+            )
+                .into_response();
+        }
     }
 
     let message_hash = match hex::decode(&payload.message_hash) {

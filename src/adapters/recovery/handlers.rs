@@ -1,5 +1,6 @@
 use super::server::RecoveryState;
 use crate::adapters::http::responses::HsmApiResponse;
+use crate::service::evm_recovery_service::{self as evm_recovery_service, EvmRecoveryRequest};
 use crate::service::recovery_service::{self, UtxoInput};
 use crate::settings::ChainConfig;
 use axum::{
@@ -78,6 +79,16 @@ pub async fn prepare_recovery(
         }
     };
 
+    if session.evm_only {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(error_response(
+                "This session has no Bitcoin Taproot data; use EVM contract recovery instead.",
+            )),
+        )
+            .into_response();
+    }
+
     let (admin_public_keys, required_keys) = match get_btc_config(&state.chains) {
         Some(config) => config,
         None => {
@@ -130,6 +141,42 @@ pub async fn mark_recovered(State(state): State<RecoveryState>, Path(id): Path<u
             (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(error_response("Failed to update session")),
+            )
+                .into_response()
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EvmPrepareRequest {
+    pub contract_address: String,
+    pub to: String,
+    pub calldata: String,
+    pub value_wei: String,
+    pub admin_signatures: Vec<String>,
+    pub chain_id: u64,
+}
+
+pub async fn prepare_evm_recovery(
+    State(_state): State<RecoveryState>,
+    Json(payload): Json<EvmPrepareRequest>,
+) -> Response {
+    let req = EvmRecoveryRequest {
+        contract_address: payload.contract_address,
+        to: payload.to,
+        calldata: payload.calldata,
+        value_wei: payload.value_wei,
+        admin_signatures: payload.admin_signatures,
+        chain_id: payload.chain_id,
+    };
+
+    match evm_recovery_service::prepare_evm_recovery(&req) {
+        Ok(result) => (StatusCode::OK, Json(ok_response(result))).into_response(),
+        Err(e) => {
+            tracing::error!("EVM recovery prepare failed: {}", e);
+            (
+                StatusCode::BAD_REQUEST,
+                Json(error_response(&e.to_string())),
             )
                 .into_response()
         }

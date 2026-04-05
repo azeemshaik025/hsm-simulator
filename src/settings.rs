@@ -2,13 +2,13 @@ use crate::core::error::HsmError;
 use config::{Config, File};
 use serde::Deserialize;
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct Settings {
     pub server: ServerConfig,
     pub chains: Vec<ChainConfig>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct ServerConfig {
     pub port: u16,
     pub recovery_port: u16,
@@ -26,7 +26,7 @@ pub enum ChainConfig {
         required_keys: usize,
     },
     #[serde(rename = "evm")]
-    Evm {},
+    Evm,
 }
 
 impl Settings {

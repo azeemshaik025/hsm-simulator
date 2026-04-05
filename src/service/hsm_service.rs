@@ -29,7 +29,7 @@ impl HsmAccountService {
                 ChainConfig::Bitcoin { .. } => {
                     btc_account = Some(Self::build_btc_account(chain, keypair)?);
                 }
-                ChainConfig::Evm {} => {
+                ChainConfig::Evm => {
                     evm_account = Some(Self::build_evm_account(&private_key_bytes)?);
                 }
             }
@@ -129,7 +129,7 @@ mod tests {
                 recovery_public_keys: vec![test_pubkey_hex(), test_pubkey_hex()],
                 required_keys: 2,
             },
-            ChainConfig::Evm {},
+            ChainConfig::Evm,
         ])
         .unwrap()
     }

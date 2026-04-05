@@ -42,6 +42,8 @@ impl EvmAccount {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ethers::types::{Signature, H256};
+    use std::str::FromStr;
 
     fn generate_test_key() -> Vec<u8> {
         let secp = secp256k1::Secp256k1::new();
@@ -79,5 +81,19 @@ mod tests {
         let account = EvmAccount::new(&key).unwrap();
         let result = account.sign(vec![0u8; 16]);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_evm_sign_recovers_signer() {
+        let key = generate_test_key();
+        let account = EvmAccount::new(&key).unwrap();
+        let expected = account.key_info().address;
+
+        let msg_hash = H256::from_slice(&[0x11u8; 32]);
+        let signed = account.sign(msg_hash.as_bytes().to_vec()).unwrap();
+
+        let sig = Signature::from_str(signed.as_str()).unwrap();
+        let recovered = sig.recover(msg_hash).unwrap();
+        assert_eq!(format!("{:#x}", recovered), expected);
     }
 }

@@ -6,9 +6,12 @@ import { getBtcApi } from "@/lib/network-config";
 import { markRecovered, prepareRecovery } from "@/lib/recovery-client";
 import { assembleRecoveryTx, signWithSingleKey } from "@/lib/recovery-signer";
 import { Network, PrepareResult, Session } from "@/lib/types";
+import EvmRecoveryPanel from "@/components/EvmRecoveryPanel";
 import {
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
   KeyRound,
   Loader2,
@@ -25,6 +28,8 @@ interface RecoveryPanelProps {
   apiKey: string;
   network: Network;
   onRecovered: () => void;
+  /** Pre-fill EVMAccount contract address in the EVM recovery panel. */
+  initialEvmContractAddress?: string;
 }
 
 export default function RecoveryPanel({
@@ -32,7 +37,9 @@ export default function RecoveryPanel({
   apiKey,
   network,
   onRecovered,
+  initialEvmContractAddress,
 }: RecoveryPanelProps) {
+  const isEvmOnlySession = session.evm_only === true;
   const [phase, setPhase] = useState<RecoveryPhase>("keys");
   const [destination, setDestination] = useState("");
   const [adminKeysJson, setAdminKeysJson] = useState("");
@@ -46,8 +53,51 @@ export default function RecoveryPanel({
   const [txId, setTxId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [skipping, setSkipping] = useState(false);
+  const [showEvmRecovery, setShowEvmRecovery] = useState(false);
+  const [resolvedInitialEvmContractAddress, setResolvedInitialEvmContractAddress] =
+    useState<string>(initialEvmContractAddress ?? "");
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    try {
+      const raw = localStorage.getItem("hsm_evm_contracts");
+      if (!raw) {
+        if (initialEvmContractAddress) {
+          setResolvedInitialEvmContractAddress(initialEvmContractAddress);
+        }
+        return;
+      }
+
+      const contracts = JSON.parse(raw) as Array<{
+        contractAddress?: string;
+        deployedAt?: number;
+      }>;
+
+      const latest = contracts
+        .filter((c) => typeof c.contractAddress === "string" && c.contractAddress.length > 0)
+        .sort((a, b) => (b.deployedAt ?? 0) - (a.deployedAt ?? 0));
+
+      if (latest[0]?.contractAddress) {
+        setResolvedInitialEvmContractAddress(latest[0].contractAddress);
+        return;
+      }
+      if (initialEvmContractAddress) {
+        setResolvedInitialEvmContractAddress(initialEvmContractAddress);
+      }
+    } catch {
+      if (initialEvmContractAddress) {
+        setResolvedInitialEvmContractAddress(initialEvmContractAddress);
+      }
+    }
+  }, [initialEvmContractAddress]);
+
+  useEffect(() => {
+    if (isEvmOnlySession) {
+      setBalance(null);
+      setShowEvmRecovery(true);
+      return;
+    }
     const fetchBalance = async () => {
       try {
         const address = deriveBtcAddress(session.public_key, network);
@@ -60,7 +110,7 @@ export default function RecoveryPanel({
       }
     };
     fetchBalance();
-  }, [session, network]);
+  }, [session, network, isEvmOnlySession]);
 
   const handleSkip = async () => {
     setSkipping(true);
@@ -170,46 +220,52 @@ export default function RecoveryPanel({
     ? `https://mempool.space/${network === "testnet" ? "testnet4/" : ""}tx/${txId}`
     : null;
 
+  const canSkipBtcRecovery = isEvmOnlySession || balance === 0;
+
   return (
     <div className="space-y-3">
       <h2 className="text-xs font-medium text-fg-muted uppercase tracking-wider">
-        Recovery Required
+        Recovery required
       </h2>
 
       {/* Session info card */}
       <div className="rounded-xl border border-warning/30 bg-warning/5 p-5 space-y-3">
         <div className="flex items-center gap-2">
           <Shield className="w-4 h-4 text-warning" />
-          <span className="text-sm font-medium text-warning">Session #{session.id} Awaiting Recovery</span>
+          <span className="text-sm font-medium text-warning">Session #{session.id} awaiting recovery</span>
         </div>
         <p className="text-xs text-fg-muted">
-          {balance === 0
-            ? "This session has no funds. You can safely dismiss it and continue."
-            : "A previous HSM session may have funds. Recover them before using the HSM again."}
+          {isEvmOnlySession
+            ? "This recoverable session has no Bitcoin Taproot data (EVM-only configuration). Use EVM contract recovery below, or dismiss to continue."
+            : balance === 0
+              ? "This session has no funds. You can safely dismiss it and continue."
+              : "A previous HSM session may have funds. Recover them before using the HSM again."}
         </p>
-        {balance !== null && (
+        {!isEvmOnlySession && balance !== null && (
           <div className="text-xs text-fg-muted">
             Balance:{" "}
             <span className="font-mono text-fg">{(balance / 1e8).toFixed(8)} BTC</span>
           </div>
         )}
         <div className="text-xs font-mono text-fg-muted truncate">
-          {session.public_key}
+          {isEvmOnlySession ? session.evm_address ?? "" : session.public_key}
         </div>
-        {balance === 0 && (
+        {canSkipBtcRecovery && (
           <button
             onClick={handleSkip}
             disabled={skipping}
             className="flex items-center gap-2 text-xs text-fg-muted hover:text-fg transition-colors disabled:opacity-50 cursor-pointer"
           >
             {skipping ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
-            Nothing to recover — continue to HSM
+            {isEvmOnlySession
+              ? "Dismiss — continue to HSM"
+              : "Nothing to recover — continue to HSM"}
           </button>
         )}
       </div>
 
       {/* Recovery form */}
-      {(phase === "keys" || phase === "error") && (
+      {(phase === "keys" || phase === "error") && !isEvmOnlySession && (
         <div className="rounded-xl border border-border bg-card p-5 space-y-4">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-fg-muted" />
@@ -237,7 +293,7 @@ export default function RecoveryPanel({
               className="w-full bg-bg-subtle border border-border rounded-lg text-sm font-mono text-fg py-2.5 px-3 placeholder:text-fg-muted/40 resize-none"
             />
             <p className="text-[10px] text-fg-muted mt-1">
-              Paste the JSON array copied at keygen time or from Settings.example.toml
+              Same JSON array as in Settings.example.toml (admin private keys for recovery signing).
             </p>
           </div>
 
@@ -273,7 +329,7 @@ export default function RecoveryPanel({
       )}
 
       {/* Signing steps */}
-      {phase === "signing" && (
+      {phase === "signing" && !isEvmOnlySession && (
         <div className="rounded-xl border border-border bg-card p-5 space-y-4">
           <div className="flex items-center gap-2">
             <KeyRound className="w-4 h-4 text-warning" />
@@ -353,7 +409,7 @@ export default function RecoveryPanel({
       )}
 
       {/* Broadcasting */}
-      {phase === "broadcasting" && (
+      {phase === "broadcasting" && !isEvmOnlySession && (
         <div className="rounded-xl border border-border bg-card p-5">
           <div className="flex items-center justify-center gap-2 py-4">
             <Loader2 className="w-4 h-4 animate-spin text-fg-muted" />
@@ -363,7 +419,7 @@ export default function RecoveryPanel({
       )}
 
       {/* Success */}
-      {phase === "success" && txId && (
+      {phase === "success" && txId && !isEvmOnlySession && (
         <div className="rounded-xl border border-success/20 bg-success-subtle p-5 space-y-3">
           <div className="flex items-center gap-2">
             <CheckCircle2 className="w-5 h-5 text-success" />
@@ -388,6 +444,41 @@ export default function RecoveryPanel({
           </button>
         </div>
       )}
+
+      {/* EVM Recovery — collapsible section */}
+      <div className="rounded-xl border border-border bg-card overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowEvmRecovery((v) => !v)}
+          className="w-full flex items-center justify-between px-5 py-3.5 text-left hover:bg-bg-subtle transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2">
+            <Shield className="w-4 h-4 text-warning" />
+            <span className="text-sm font-medium">EVM Contract Recovery</span>
+          </div>
+          {showEvmRecovery ? (
+            <ChevronUp className="w-4 h-4 text-fg-muted" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-fg-muted" />
+          )}
+        </button>
+
+        {showEvmRecovery && (
+          <div className="px-5 pb-5 pt-1 border-t border-border">
+            <p className="text-xs text-fg-muted mb-4">
+              Recover funds held in an EVMAccount smart contract by gathering
+              admin signatures and executing the timelock-protected proposal
+              flow.
+            </p>
+            <EvmRecoveryPanel
+              apiKey={apiKey}
+              network={network}
+              onCompleted={onRecovered}
+              initialContractAddress={resolvedInitialEvmContractAddress}
+            />
+          </div>
+        )}
+      </div>
     </div>
   );
 }

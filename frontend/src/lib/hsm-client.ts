@@ -1,6 +1,6 @@
 import { ApiResponse, BtcKeyInfo, EvmKeyInfo, SignResponse } from "./types";
 
-const HSM_URL = process.env.NEXT_PUBLIC_HSM_URL || "http://localhost:5050";
+const HSM_URL = process.env.NEXT_PUBLIC_HSM_URL || "http://localhost:3001";
 
 async function request<T>(
   method: string,

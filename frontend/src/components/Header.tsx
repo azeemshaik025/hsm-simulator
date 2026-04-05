@@ -1,18 +1,13 @@
 "use client";
 
 import { checkHealth } from "@/lib/hsm-client";
-import { Network } from "@/lib/types";
+import { ConnectButton } from "@rainbow-me/rainbowkit";
 import { Shield } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-interface HeaderProps {
-  network: Network;
-  onNetworkChange: (network: Network) => void;
-}
-
-export default function Header({ network, onNetworkChange }: HeaderProps) {
+export default function Header() {
   const [online, setOnline] = useState<boolean | null>(null);
   const pathname = usePathname();
 
@@ -61,14 +56,15 @@ export default function Header({ network, onNetworkChange }: HeaderProps) {
             </Link>
           </nav>
 
-          <button
-            onClick={() =>
-              onNetworkChange(network === "testnet" ? "mainnet" : "testnet")
-            }
-            className="text-xs px-2.5 py-1 rounded-md border border-border text-fg-secondary hover:text-fg hover:border-border-hover transition-colors cursor-pointer"
-          >
-            {network === "testnet" ? "Testnet" : "Mainnet"}
-          </button>
+          <span className="text-xs px-2.5 py-1 rounded-md border border-border text-fg-muted">
+            Testnet
+          </span>
+
+          <ConnectButton
+            accountStatus="avatar"
+            chainStatus="icon"
+            showBalance={false}
+          />
         </div>
       </div>
     </header>
